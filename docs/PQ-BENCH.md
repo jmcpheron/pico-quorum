@@ -7,7 +7,8 @@
 > - **The bench is not leanSPHINCS.** It has the drafts' shape and byte sizes and its own details
 >   (`emu/sketches/pq_sig.py`). Its signatures verify nowhere else.
 > - **It has run on one board, Mono board 2, on 2026-12-04** ([First board](#first-board-mono-2)).
->   `viper` compiles there and gives 666 hashes a second. No signature has finished on a board yet.
+>   `viper` compiles there and gives 666 hashes a second. One signature, "7740 top tree kept",
+>   took 9 minutes 7 seconds and checked.
 > - **It is a sketch.** It is in no firmware image, uses no chip and no network, and signs nothing
 >   for a Safe. Its key comes from a seed printed in the source, so it is worth nothing.
 > - The drafts move every week. Read the dates, and the [sources](#sources) before repeating a number.
@@ -244,11 +245,20 @@ What happened, in order:
    `gc.mem_free()` without a collection first, and `pqbench.error`. The key took 239K hashes in
    about 8.5 minutes, 477 a second. The bench went on to sign at 23:25:48 and the screen showed
    FORS. Free memory read 9 to 265 KB while the key was made (garbage counted as used) and 40 to
-   144 KB while signing. No error was recorded, and at the time of writing it was still signing.
+   54 KB while signing. No error was recorded. The bench's own record of the run, read over the REPL:
+
+   | | hashes | time | a second |
+   |---|---|---|---|
+   | the key, the kept level filled | 238,592 | 500.8 s (8:21) | 476 |
+   | the signature, 7,740 bytes | 249,279 | 546.6 s (9:07) | 456 |
+   | the check | 515 | 1.45 s | |
+
+   It checked ("verified", `R.ok` True). The searches took about 23,000 more hashes than the 226K
+   the bench planned, which is luck.
 
 **Not known yet:** why the first two went black and the third did not. Three things differed: the
-REPL on the UART, a start from the REPL instead of D1, and a status read every 20 s. Nor whether
-a signature finishes, how long one takes on a board, or whether it checks. The emulator, at
+REPL on the UART, a start from the REPL instead of D1, and a status read every 20 s. Nor the times
+for the other sets, or a second signature of the kept set. The emulator, at
 240 × 135 with the toy set, went from the key to a checked signature without a fault.
 
 ## On Mono
@@ -339,7 +349,7 @@ be a console that signs twice, next to owners that are not consoles at all.
 - The sources below were read on 2026-12-05 by a program that fetches a page and reports on it.
   Long pages came back partly as summaries. Check a quote against its page before repeating it.
 
-**Not checked:** a finished signature on a board ([First board](#first-board-mono-2)). Any test vector of the specification (the bench meets none,
+**Not checked:** on a board, any set but "7740 top tree kept", signed once ([First board](#first-board-mono-2)). Any test vector of the specification (the bench meets none,
 by design). Whether the bench's counts for the one-tree sets match the upstream code.
 
 ## Making the pictures
