@@ -6,7 +6,8 @@
 >
 > - **The bench is not leanSPHINCS.** It has the drafts' shape and byte sizes and its own details
 >   (`emu/sketches/pq_sig.py`). Its signatures verify nowhere else.
-> - **It has run in the emulator only.** No time on this page is a board's.
+> - **It has run on one board, Mono board 2, on 2026-12-04** ([First board](#first-board-mono-2)).
+>   `viper` compiles there and gives 666 hashes a second. No signature has finished on a board yet.
 > - **It is a sketch.** It is in no firmware image, uses no chip and no network, and signs nothing
 >   for a Safe. Its key comes from a seed printed in the source, so it is worth nothing.
 > - The drafts move every week. Read the dates, and the [sources](#sources) before repeating a number.
@@ -157,7 +158,7 @@ Three things, and the bench shows each.
 Checking is cheap: 272 to 588 hashes. A signer that takes a minute to sign could still check
 someone else's signature in well under a second at any rate that makes signing bearable.
 
-**Rates measured so far. None is a board's.**
+**Rates measured so far.**
 
 | where | engine | hashes a second | date |
 |---|---|---|---|
@@ -168,7 +169,8 @@ someone else's signature in well under a second at any rate that makes signing b
 | a dev console (Pico 2 W) | | not run | |
 | a Feather ESP32-S3 | | not run | |
 | console-rp | | not run | |
-| Mono | | not built | |
+| Mono (board 2, RP2350 at MicroPython's default clock) | `viper` (machine code) | 666 at boot; 466 to 485 while signing, drawing included | 2026-12-04 |
+| the same | `py` | 14.5 | 2026-12-04 |
 
 `viper` is MicroPython's way of compiling a function to machine code (`pq_kfv.py`). On a board it
 should be the fast engine. That is the claim to test first: nobody here has run it on an RP2350 or
@@ -192,8 +194,10 @@ On a board:
   ```
 
   **A bench board only.** It replaces the board's `/main.py` and filesystem. It writes the RP2350's
-  flash and nothing else: the bench never touches the key chip or the link. `--dry-run` has run
-  here. The load itself has not: no probe, no board.
+  flash and nothing else: the bench never touches the key chip. `pqbench_rp.py` puts MicroPython's
+  REPL on the link's UART (GPIO 20 and 21), so the USB-C shows the bench's errors and answers at
+  115200; the link's own firmware is gone with the rest of the filesystem. Loaded on Mono board 2,
+  2026-12-04: 17 files over SWD with `--no-micropython`, a few seconds.
 
 | | 240 × 240 (the dev console) | 240 × 135, three buttons |
 |---|---|---|
@@ -215,6 +219,37 @@ board's memory (in the emulator the bench has about 260 KB in use at the list an
 signing the kept set, and the emulator did not cap the heap), and whether `pq_hw.py`'s driver has
 console-rp's panel right. That driver has drawn the same screens in the emulator, with other pin
 numbers.
+
+## First board: Mono 2
+
+2026-12-04, Mono board 2 (key chip `0123ecd1d88395adee`, prepared, no key made), MicroPython
+v1.26.1. Its console files were dumped first (`swdload.py --dump`, read only) and the bench loaded
+over SWD. The key chip was not touched.
+
+What happened, in order:
+
+1. **Boot.** The list came up on the 240 × 135 panel, nothing clipped: "Keccak: viper, 666 a
+   second". So `viper` compiles on the RP2350, and `pq_hw.py`'s driver has the panel right. `py`
+   gave 14.5 a second.
+2. **Two runs went black.** "7740 three trees", then after a power cycle "7740 top tree kept",
+   both started with D1. Each made its key at 466 to 485 hashes a second (the screen's count, and
+   4,365 hashes in 9.0 s of the bench's clock in a video of the first). Each time, by the word of
+   the person at the bench, the screen went black with the backlight on at about the end of the
+   key (239K hashes, about 8 minutes), as the signature should begin. After the first, SWD read the
+   core: no fault recorded, no reset since the load, running, and in none of 28 samples asleep. D2
+   did not bring the list back. The bench then had no way to report an error: the REPL was not on
+   any port.
+3. **The third run got through.** With the REPL on the link's UART, the run was started from the
+   REPL (`pqbench.pick('kept'); pqbench.act('go')`) and read every 20 s: the stage, the hash count,
+   `gc.mem_free()` without a collection first, and `pqbench.error`. The key took 239K hashes in
+   about 8.5 minutes, 477 a second. The bench went on to sign at 23:25:48 and the screen showed
+   FORS. Free memory read 9 to 265 KB while the key was made (garbage counted as used) and 40 to
+   144 KB while signing. No error was recorded, and at the time of writing it was still signing.
+
+**Not known yet:** why the first two went black and the third did not. Three things differed: the
+REPL on the UART, a start from the REPL instead of D1, and a status read every 20 s. Nor whether
+a signature finishes, how long one takes on a board, or whether it checks. The emulator, at
+240 × 135 with the toy set, went from the key to a checked signature without a fault.
 
 ## On Mono
 
@@ -304,7 +339,7 @@ be a console that signs twice, next to owners that are not consoles at all.
 - The sources below were read on 2026-12-05 by a program that fetches a page and reports on it.
   Long pages came back partly as summaries. Check a quote against its page before repeating it.
 
-**Not checked:** anything on a board. Any test vector of the specification (the bench meets none,
+**Not checked:** a finished signature on a board ([First board](#first-board-mono-2)). Any test vector of the specification (the bench meets none,
 by design). Whether the bench's counts for the one-tree sets match the upstream code.
 
 ## Making the pictures

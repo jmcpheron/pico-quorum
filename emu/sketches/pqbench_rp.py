@@ -7,11 +7,14 @@
 #   hardware/console-rp/bench/pqbench.sh RPI_PICO2-20250911-v1.26.1.uf2
 #
 # A bench board only: it replaces the board's /main.py and filesystem. pqbench uses no key and
-# touches neither the key's bus nor the link.
+# touches no key's bus. The link's UART carries MicroPython's REPL instead, so the USB-C shows the
+# bench's errors and answers at 115200: the only way to read a fault on these boards.
 #
 # D0 next set, D1 sign, D1 held the lottery, D2 back or stop (at the list: the Keccak engine).
-# Not yet run on a console-rp or a Mono: in the emulator, pq_hw's driver has drawn the same
-# screens on a 240x135 panel with other pin numbers.
+# Run on Mono board 2, 2026-12-04 (docs/PQ-BENCH.md, First board).
+import os
+from machine import UART, Pin
+os.dupterm(UART(1, 115200, tx=Pin(20), rx=Pin(21)))   # the REPL on the link's UART (GPIO 20, 21)
 import pq_hw
 pq_hw.BOARD = "console-rp"
 import pqbench
