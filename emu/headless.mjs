@@ -15,6 +15,8 @@
 //   --passkey            sign with a software passkey (core/softpasskey.mjs) instead of the virtual chip
 //   --chip PATH.json     keep the virtual ATECC608's state in this file (default: blank chip, forgotten at exit)
 //   --heap BYTES         MicroPython heap (default 448 KB)
+//   --board NAME         another board's screen and buttons (core/runtime.mjs SCREENS: feather-s3 is
+//                        240x135 with D0, D1, D2); default the dev console's 240x240
 //   --quiet              no Python stdout
 // Exit code 1 if the module raised during import. Modules with a blocking loop never
 // return from import here, so the steps after it never run; use the page for those.
@@ -28,7 +30,7 @@ import { softPasskey } from "./core/softpasskey.mjs";
 import { encodePNG, scaleRGBA } from "./core/png.mjs";
 
 const argv = process.argv.slice(2);
-let mod = null; const steps = []; let app = "http://localhost:3001"; let heap; let quiet = false; let chipFile = null; let secrets = "";
+let mod = null; const steps = []; let app = "http://localhost:3001"; let heap; let quiet = false; let chipFile = null; let secrets = ""; let board;
 const extra = {};
 const passkey = softPasskey();      // --passkey: the console signs with a software passkey, as the page's would
 for (let i = 0; i < argv.length; i++) {
@@ -38,7 +40,7 @@ for (let i = 0; i < argv.length; i++) {
     if (k === "quiet") { quiet = true; continue; }
     if (k === "passkey") { passkey.setUse(true); continue; }
     const v = argv[++i];
-    if (k === "app") app = v; else if (k === "heap") heap = +v; else if (k === "chip") chipFile = v;
+    if (k === "app") app = v; else if (k === "heap") heap = +v; else if (k === "chip") chipFile = v; else if (k === "board") board = v;
     else if (k === "secrets") secrets = "\n" + readFileSync(v, "utf8");
     else if (k === "file") { const [n, p] = v.split("="); extra[n] = readFileSync(p, "utf8"); }
     else steps.push([k, v]);
@@ -51,7 +53,7 @@ let failed = false;
 // The emulator's own build.py (version, commit, release fingerprint) unless --file build.py= gave one.
 function withBuild(files) { return files["build.py"] ? files : { ...files, "build.py": emuBuild(files).py }; }
 const dev = await createDevice({
-  loadMicroPython, keys, heapsize: heap,
+  loadMicroPython, keys, heapsize: heap, board,
   files: withBuild({ ...readWorkspace(), ...extra }), shims: readShims(), appUrl: app, secrets, passkey,
   http: curl,
   chip: chipFile ? { load: () => (existsSync(chipFile) ? readFileSync(chipFile, "utf8") : null), save: (s) => writeFileSync(chipFile, s) } : undefined,
@@ -70,9 +72,9 @@ for (const [k, v] of steps) {
   else if (k === "exec") dev.exec(v);
   else if (k === "send") dev.writeStdin(v + "\n");
   else if (k === "shot") {
-    const rgba = scaleRGBA(frameToRGBA(dev.frame), W, H, 2);
+    const rgba = scaleRGBA(frameToRGBA(dev.frame), dev.W, dev.H, 2);
     mkdirSync(dirname(v), { recursive: true });
-    writeFileSync(v, encodePNG(W * 2, H * 2, rgba));
+    writeFileSync(v, encodePNG(dev.W * 2, dev.H * 2, rgba));
     console.log("[shot]", v, "frames so far:", dev.frames);
   } else console.error("unknown step --" + k);
 }
