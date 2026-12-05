@@ -91,6 +91,7 @@ for ps in sets:
     for name, n in (("c", 2), ("c", 1), ("py", 1)):
         use(name)
         assert S.cores(n) == n
+        S._D.did[0] = S._D.did[1] = 0
         name = "%s%s" % (name, "x2" if n == 2 else "")
         key = S.Key(ps, seed)
         t0 = time.time()
@@ -101,6 +102,9 @@ for ps in sets:
         n = K.count[0]
         ok = all(S.run(S.verify(ps, pk, bytes([i]) * 32, s)) for i, s in enumerate(sigs))
         out[name] = (pk, sigs, kg, n)
+        if name == "cx2":                       # the other thread took its share of the jobs
+            assert S._D.did[1] > 0, "the second thread did nothing"
+            name += " (%d%% on the other thread)" % (100 * S._D.did[1] // sum(S._D.did))
         print("%-22s %-4s keygen %7d  all %7d permutations  %6.1f s  verifies: %s" % (ps.name, name, kg, n, time.time() - t0, ok))
         assert ok
     assert out["cx2"] == out["c"] == out["py"], "c x2, c and py disagree on " + ps.name

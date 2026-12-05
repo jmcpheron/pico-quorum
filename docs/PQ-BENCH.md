@@ -18,6 +18,10 @@
 >   1.8 times one core. A signature from cold is now about 30 seconds, from 17.5 minutes.
 > - **With the permutation in assembly: 10.7 s, 10.3 s warm, the key in 9.0 s**, and 7.4 s for a
 >   signature with the screen and timer out of the way ([Assembly](#keccak-in-assembly-on-mono-2)).
+> - **With a work queue for the second core: 9.0 s, 8.4 s warm, the key in 7.7 s**
+>   ([Work queue](#a-work-queue-for-the-second-core-on-mono-2)): the second core keeps hashing
+>   while the first draws. From viper, 63 times faster from cold. Every step is in one table:
+>   [Mono 2, step by step](#mono-2-step-by-step).
 > - **It is a sketch.** It is in no firmware image, uses no chip and no network, and signs nothing
 >   for a Safe. Its key comes from a seed printed in the source, so it is worth nothing.
 > - The drafts move every week. Read the dates, and the [sources](#sources) before repeating a number.
@@ -186,6 +190,7 @@ someone else's signature in well under a second at any rate that makes signing b
 | the same, 150 MHz | `c`, bit-interleaved | 8,420 inside a WOTS key (118.8 µs); the 64-bit code 124.5 µs | 2026-12-05 |
 | the same, 200 MHz (`pqbench_rp.py`'s `CLOCK`) | `c`, bit-interleaved | 9,483 at boot, one Python call each; 11,220 inside a WOTS key (89.1 µs) | 2026-12-05 |
 | the same, 200 MHz | `c`, assembly (`kc_perm.S`) | 12,992 at boot, one Python call each; 18,000 inside a WOTS key (11,119 cycles) | 2026-12-05 |
+| the same, both cores, the work queue (`pq_dual.py`) | `c`, assembly | 27,700 to 28,000 while signing, drawing included; 33,660 signing and 34,880 making a key with the bench stopped | 2026-12-05 |
 
 `viper` is MicroPython's way of compiling a function to machine code (`pq_kfv.py`). On a board it
 should be the fast engine. That is the claim to test first: nobody here has run it on an RP2350 or
@@ -234,6 +239,44 @@ board's memory (in the emulator the bench has about 260 KB in use at the list an
 signing the kept set, and the emulator did not cap the heap), and whether `pq_hw.py`'s driver has
 console-rp's panel right. That driver has drawn the same screens in the emulator, with other pin
 numbers.
+
+## Mono 2, step by step
+
+"7740 top tree kept" on Mono board 2, a bench board, with the bench drawing as it signs. Each step
+keeps the ones before it. The sections after this one say how each was done and checked.
+
+| step | date | the key | the first signature | a warm signature | a second, warm |
+|---|---|---|---|---|---|
+| `viper`, 150 MHz | 2026-12-04 | 500.8 s | 546.6 s | 508.9 s | 456 |
+| Keccak in C ([the c engine](#the-c-engine-on-mono-2)) | 2026-12-05 | 38.1 s | 52.6 s | 49.9 s | 4,650 |
+| FORS in C too, 200 MHz ([FORS](#fors-in-c-and-200-mhz-on-mono-2)) | 2026-12-05 | 26.6 s | 29.5 s | 27.7 s | 8,380 |
+| both cores, C calls in pairs ([two cores](#two-cores-on-mono-2)) | 2026-12-05 | 14.1 s | 16.4 s | 15.5 s | 15,010 |
+| the permutation in assembly ([assembly](#keccak-in-assembly-on-mono-2)) | 2026-12-05 | 9.0 s | 10.7 s | 10.3 s | 22,530 |
+| a work queue for the second core ([queue](#a-work-queue-for-the-second-core-on-mono-2)) | 2026-12-05 | 7.7 s | 9.0 s | 8.4 s | 27,700 |
+
+Every signature checked, and every step gave the same counts: 238,592 hashes for the key, 249,279
+for the first signature and 232,193 for the warm one. From cold, a signature went from 17.5
+minutes to 16.7 seconds, 63 times. With the bench stopped (no screen, no timer), the signer alone
+makes a warm signature in 7.3 to 7.4 s, 33,660 hashes a second.
+
+**What that rate would give the other sets.** Arithmetic, not run: only "7740 top tree kept" has
+run on a board, and the one-tree sets do more of their work in Python, so they may run slower.
+The typical counts from [the numbers in play](#the-numbers-in-play), at 33,660 a second:
+
+| the bench's set | typical hashes | at 33,660 a second | against sig.golf's draft 1.5 s |
+|---|---|---|---|
+| 7740 three trees | 459,016 | 13.6 s | 9.1 times over |
+| 7740 top tree kept | 221,448 | 6.6 s | 4.4 times over |
+| 8768 four trees | 205,400 | 6.1 s | 4.1 times over |
+| 5684 one tree | 65,061 | 1.9 s | 1.3 times over |
+| 4660 one tree, fast | 29,737 | 0.9 s | under |
+| 4164 one tree, small | 146,350 | 4.3 s | 2.9 times over |
+
+A one-tree set's "light" key is 1,908,761 hashes once: about 55 s at the key's 34,880 a second,
+against sig.golf's draft 60 s. Those draft rules also give a signer 64 KiB of working memory. The
+bench's use of memory on the board has not been measured against that: it keeps 16 KiB of the
+top tree, and MicroPython's heap holds the rest of the bench as well. The next things to run are
+the one-tree sets, and a count of the memory the signer itself needs.
 
 ## First board: Mono 2
 
@@ -319,8 +362,8 @@ in C, about 6 s; the rest in drawing and Python. A permutation in C takes about 
 
 ## On Mono
 
-A plan to think with. None of it is built, and [Mono](../hardware/mono/README.md) itself is a
-design that is not ordered.
+A plan to think with. None of it is built. [Mono's README](../hardware/mono/README.md) describes
+the design; Mono board 2 is the bench board the numbers on this page come from.
 
 **What Mono has that this needs, as designed today:**
 - **A screen that the signing code draws.** A post-quantum signature says nothing about what is
@@ -356,7 +399,8 @@ one. With a hash-based second signature that would mean:
   owners are the control.
 
 **Ideas, in the order they could be tried:**
-1. **Measure.** Run this bench on the boards. Everything below depends on the rate.
+1. **Measure.** Begun: one set on one board, [step by step](#mono-2-step-by-step). Everything
+   below depends on the rate. Next: the one-tree sets, the memory, and the other boards.
 2. **Check before signing.** At 272 to 588 hashes, a console could check the other owners'
    hash-based signatures and say so on its screen, long before it makes one. That uses no secret.
 3. **A test owner that needs both,** on a testnet, once there is a verifier to call. Which one
@@ -498,8 +542,9 @@ signing. From cold, a signature is now about 56 seconds; with the key made, abou
 
 ## Two cores, on Mono 2
 
-2026-12-05, the same board, 200 MHz. `pq_dual.py` runs a worker on the RP2350's second core, one C
-call at a time (MicroPython has no global lock on the RP2350, so the cores run at once). With the
+2026-12-05, the same board, 200 MHz. (Replaced later that day by a
+[work queue](#a-work-queue-for-the-second-core-on-mono-2).) `pq_dual.py` runs a worker on the
+RP2350's second core, one C call at a time (MicroPython has no global lock on the RP2350, so the cores run at once). With the
 `c` engine, pq_sig.py gives it half the work:
 
 - **WOTS keys** in pairs: key *i* on the first core, *i* + 1 on the second. All of the key and
@@ -604,3 +649,86 @@ From viper at 150 MHz (8.5 minutes) to here: a signature in 7.4 s of hashing, ab
 On the way, a lesson for loading: with the pogo pins on, the probe keeps the RP2350 powered, so
 unplugging the USB-C resets only the link chip. After a soft reset from the raw REPL the board's
 REPL was off the UART, and only `probe-rs reset` brought it back.
+
+## A work queue for the second core, on Mono 2
+
+2026-12-05, the same board, 200 MHz, the assembly. In place of calls in pairs, `pq_dual.py` now
+gives the second core a job: numbered items that both cores take from, in order. The second core
+works through it on its own, up to a set number of items ahead of what the first has used, so it
+keeps hashing while the first draws the screen or waits for the bench's next tick. The first core
+uses the results in order, and takes items itself while it waits. pq_sig.py makes three kinds of
+job:
+
+- **WOTS keys.** A cold top tree is one job (1,024 keys in the kept set), and so is each lower
+  tree. Up to 8 ahead.
+- **FORS subtrees.** Every subtree of every FORS tree is one job (768 in the kept set). Up to 16
+  ahead. A subtree with the opened leaf hands back its secret and lower path with its root.
+- **The search.** Runs of 64 counters, up to 32 ahead. The first core reads them in order, so the
+  lowest counter that works wins, and the count is a single core's, as before.
+
+A run stopped part way leaves its job open. The next job, or a change of engine, closes it: the
+second core finishes the item it is on and leaves.
+
+**A race, found on the way.** At first the first core's scratch buffer for the opened FORS leaf
+was also the buffer that held it until its tree was done. Near a tree's end, the first core could
+take the next tree's opened subtree and write it there first. On the board one warm signature
+failed its check, its count right. `host_test.py` failed on "7740 top tree kept" too. Now each
+core has a buffer of its own. A check of 12 signatures of the kept set, two threads against one,
+found 4 different with the shared buffer and none with the fix.
+
+How it was checked:
+
+- `host_test.py all`: the C on two threads, on one, and `py` gave the same public key, signatures
+  and counts for the toy set, "7740 top tree kept" and "4164 one tree, small". It now also fails
+  if the second thread did no items; it did about half.
+- On the computer: a key, and then a signature, stopped after 1 to 200 steps and run again in
+  full. Each gave the same key and signature as one thread.
+- The emulator, which has no threads, signs the toy set on one core.
+- On the board: every signature below checked.
+
+**"7740 top tree kept", the bench, both cores, 200 MHz:**
+
+| | hashes | queue | pairs (before) |
+|---|---|---|---|
+| the key | 238,592 | 7.7 s | 9.0 s |
+| the first signature | 249,279 | 9.0 s | 10.7 s |
+| a warm signature | 232,193 | 8.4 s | 10.3 s |
+| the check | 515 | 0.07 s | 0.08 s |
+
+Two runs of each, cold and warm, within 0.06 s of each other. Two more warm signatures, of other
+messages: 214,909 hashes in 7.75 s and 189,323 in 6.77 s. Every warm signature ran at 27,700 to
+28,000 hashes a second, against 22,500 with pairs. The second core did 61 % of the items.
+
+With the bench stopped (no screen, no timer):
+
+| | one core | two cores |
+|---|---|---|
+| the key | 13.5 s | 6.84 s, 34,881 a second |
+| a signature | 14.2 s, 14.0 s | 7.41 s, 7.30 s |
+
+Two cores give 1.92 to 1.98 times one. A signature in the bench now runs at 83 % of that rate,
+from 68 % with pairs. Likely, not measured: the rest is the first core, which loses the 4 ms of
+every 30 the timer keeps from hashing, every redraw, and its Python between items, while the
+second core keeps going.
+
+**How the queue's numbers were taken.** The bench runs were started from the REPL on the link
+(`pqbench.pick('kept'); pqbench.act('go')`, then `act('go')` again for the warm one) and read
+every 10 s; each time is the bench's own record (`pqbench.R`). The runs with the bench stopped
+make a key and two signatures from the REPL with `S.run()`, on two cores and then one
+(`pq_sig.cores(n)`). `pq_dual.did` counts the items each core did.
+
+**To run the checks:**
+
+```sh
+python3 test-vectors/pqbench_test.py                          # the scheme, on CPython: no C, one core
+python3 hardware/console-rp/bench/pq_kc/host_test.py all      # C on two threads, on one, and py: about 8 minutes
+```
+
+On a Mac whose newest SDK the linker can't read ("tapi error: malformed file"), point `SDKROOT` at
+an older one under `/Library/Developer/CommandLineTools/SDKs/`.
+
+**Loading while working on it.** The bench's REPL is on the link's UART, so a changed file can go
+in without SWD: `mpremote connect <port> resume fs cp pq_sig.py :pq_sig.py`, then
+`machine.reset()` from the REPL to start the bench again with it. Use `resume`: without it
+mpremote soft-resets the board, and the REPL comes back off the UART. Once, after a copy, the
+REPL fell silent because the board was left in raw REPL: Ctrl-B brought it back.

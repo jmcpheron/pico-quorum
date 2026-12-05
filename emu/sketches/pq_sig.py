@@ -41,18 +41,18 @@ try:
 except ImportError:
     _D = None
 _fast = False               # the "c" engine is in use: whole hashes in C, not just the permutation
-_two = False                # and the second core runs half its calls
+_two = False                # and both cores take its C calls from a job (pq_dual.py)
 TWO = True                  # use the second core when there is one; cores(1) to compare
 FORS_SUB = 5                # with it, a FORS tree goes to C 32 leaves at a time, 79 permutations
-_st1 = bytearray(200)       # the second core's state, for its half of a search
-_stash = [None, None]       # a WOTS key the second core made ahead: (which, leaf)
+_dig = (bytearray(N), bytearray(N))     # a search's digest, a buffer for each core
 
 
 def _engine(name):
     global _fast, _two
+    if _D is not None:
+        _D.close()          # a job a stopped run left open
     _fast = name == "c" and _C is not None
     _two = _fast and TWO and _D is not None and _D.start()
-    _stash[0] = None
 
 
 def cores(n):
@@ -259,18 +259,7 @@ def _wots_secret(key, layer, tree, kp, pair):
 def _wots_leaf(key, layer, tree, kp):
     """The public key of one WOTS key, as a leaf: 64 chains run to their ends, then hashed."""
     if _fast:                   # all 232 permutations in one call, and a stop after it
-        if _two:                # key kp here and kp + 1 on the other core; kp + 1 is asked next
-            which = (key.sk_seed, layer, tree, kp)
-            if _stash[0] == which:
-                _stash[0] = None
-                K.count[0] += WOTS_LEAF
-                return _stash[1]
-            _D.begin(_C.wots_leaf, _tpl, key.sk_seed, layer, tree, kp + 1)
-            x = _C.wots_leaf(_tpl, key.sk_seed, layer, tree, kp)
-            _stash[1] = _D.end()
-            _stash[0] = (key.sk_seed, layer, tree, kp + 1)
-        else:
-            x = _C.wots_leaf(_tpl, key.sk_seed, layer, tree, kp)
+        x = _C.wots_leaf(_tpl, key.sk_seed, layer, tree, kp)
         K.count[0] += WOTS_LEAF
         yield
         return x
@@ -286,11 +275,27 @@ def _wots_leaf(key, layer, tree, kp):
     return _hm(layer, WPK, tree, kp, ends)
 
 
-def _wots_tree(key, layer, tree, height, start, want, auth):
-    """_treehash over WOTS leaves, which are too long to make without stopping."""
+def _leaves(key, layer, tree, start, end):
+    """WOTS keys start..end-1 of a tree as a job for both cores, made a few ahead of their use."""
+    return _D.share(lambda i, w, sk=key.sk_seed, layer=layer, tree=tree:
+                    _C.wots_leaf(_tpl, sk, layer, tree, i), start, end, 8)
+
+
+def _wots_tree(key, layer, tree, height, start, want, auth, job=None):
+    """_treehash over WOTS leaves, which are too long to make without stopping. job: the leaves
+    from _leaves(); with two cores and none given, one is made for these."""
+    own = job is None and _two
+    if own:
+        job = _leaves(key, layer, tree, start, start + (1 << height))
     stack = []
     for i in range(start, start + (1 << height)):
-        x = yield from _wots_leaf(key, layer, tree, i)
+        if job is None:
+            x = yield from _wots_leaf(key, layer, tree, i)
+        else:
+            while not job.ready(i):
+                yield
+            x = job.out(i)
+            K.count[0] += WOTS_LEAF
         h = 0
         idx = i
         if idx == want ^ 1:
@@ -303,6 +308,8 @@ def _wots_tree(key, layer, tree, height, start, want, auth):
             if h < height and idx == (want >> h) ^ 1:
                 auth[h] = x
         stack.append((h, x))
+    if own:
+        _D.close()
     return stack[0][1]
 
 
@@ -315,11 +322,14 @@ def _top(key, want, auth):
     if c < p and key.warm:
         if c:
             yield from _wots_tree(key, layer, 0, c, (want >> c) << c, want, auth)
-    else:
+    else:                                       # every key: one job for all of them
+        job = _leaves(key, layer, 0, 0, 1 << p) if _two else None
         for blk in range(1 << (p - c)):
             inside = want >= 0 and want >> c == blk
-            x = yield from _wots_tree(key, layer, 0, c, blk << c, want if inside else -2, auth)
+            x = yield from _wots_tree(key, layer, 0, c, blk << c, want if inside else -2, auth, job)
             key.kept[blk * N:blk * N + N] = x
+        if job is not None:
+            _D.close()
         key.warm = c < p
     kept = key.kept
     x = yield from _treehash(lambda i: kept[i * N:i * N + N],
@@ -364,27 +374,44 @@ def _path(ps, idx):
     return out
 
 
+def _run(i, w, layer, tree, kp, m, T):
+    """Run i of a search, on core w: (counter, digest) for a find among its 64, or -1."""
+    r = _C.search(_dig[w], _tpl, layer, tree, kp, m, T, i << 6, 64)
+    return -1 if r < 0 else (r, bytes(_dig[w]))
+
+
 def search(layer, tree, kp, m, T, prog):
     """WOTS+C: count up until the digest of (m, counter) has digit sum T. One hash a try, and no
     way to know how many: the one step of signing whose length is luck. Returns (counter, digest)."""
     ctr = 0
-    while _fast:                # 64 tries a call, in C; with two cores, the next 64 on the other
-        n = 128 if _two else 64
-        if _two:
-            _D.begin(_C.search, _st1, _tpl, layer, tree, kp, m, T, ctr + 64, 64)
+    if _two:                    # runs of 64 tries, run i from counter 64 i, as a job for both cores
+        job = _D.share(lambda i, w, a=layer, b=tree, c=kp, d=m, e=T: _run(i, w, a, b, c, d, e),
+                       0, 1 << 24, 32)
+        i = 0
+        while True:             # in order, so the lowest counter wins, as on one core
+            while not job.ready(i):
+                yield
+            r = job.out(i)
+            if r != -1:
+                break
+            K.count[0] += 64
+            i += 1
+            prog.trying = i << 6
+        _D.close()
+        ctr, d = r              # counted as one core would: the tries past the find are not
+        K.count[0] += ctr - (i << 6) + 1
+        prog.tries.append(ctr + 1)
+        prog.trying = 0
+        return ctr, d
+    while _fast:                # 64 tries a call, in C
         r = _C.search(_st, _tpl, layer, tree, kp, m, T, ctr, 64)
-        if _two:
-            r1 = _D.end()
-            if r < 0 and r1 >= 0:   # the lowest counter wins, as on one core
-                r = r1
-                _st[0:N] = _st1[0:N]
         if r >= 0:              # counted as one core would: the tries past the find are not
             K.count[0] += r - ctr + 1
             prog.tries.append(r + 1)
             prog.trying = 0
             return r, _st[0:N]
-        K.count[0] += n
-        ctr += n
+        K.count[0] += 64
+        ctr += 64
         prog.trying = ctr
         yield
     while True:
@@ -421,26 +448,40 @@ def sign(key, msg, prog=None):
     prog.next()                                             # FORS
     roots = bytearray(ps.k * N)
     sub = min(FORS_SUB, ps.a)
+    up = ps.a - sub                     # levels above the subtrees
     low = bytearray(N * (sub + 1))      # the C's secret and lower path, for the opened leaf
+    job = None
+    if _fast and _two:                  # every subtree of every tree, item (t << up) + j, as a job
+        # a buffer for each core, neither of them low: a core may make the next tree's opened
+        # subtree before this tree's is copied out of low
+        lows = (bytearray(len(low)), bytearray(len(low)))
+
+        def one(g, w, sk=key.sk_seed, tree0=tree0, kp0=kp0, fors=fors, up=up, sub=sub, lows=lows):
+            t = g >> up
+            j = g & ((1 << up) - 1)
+            x = _C.fors_sub(_tpl, sk, tree0, kp0, t, j << sub, sub, fors[t], lows[w])
+            return x + lows[w] if j == fors[t] >> sub else x    # with the opened leaf's
+
+        job = _D.share(one, 0, ps.k << up, 16)
     for t in range(ps.k):
         auth = [None] * ps.a
         if _fast:                       # subtrees of 2^sub leaves in C, the levels above them here
-            more = [None, -1]           # subtree j + 1, made on the other core with j
 
-            def part(j, t=t, more=more):
+            def part(j, t=t):
                 K.count[0] += (1 << sub) // 2 + 2 * (1 << sub) - 1
-                if more[1] == j:
-                    return more[0]
-                if _two and j + 1 < 1 << (ps.a - sub):
-                    # only the subtree with leaf fors[t] writes low, so the two never share it
-                    _D.begin(_C.fors_sub, _tpl, key.sk_seed, tree0, kp0, t, (j + 1) << sub, sub, fors[t], low)
-                    x = _C.fors_sub(_tpl, key.sk_seed, tree0, kp0, t, j << sub, sub, fors[t], low)
-                    more[0], more[1] = _D.end(), j + 1
-                    return x
-                return _C.fors_sub(_tpl, key.sk_seed, tree0, kp0, t, j << sub, sub, fors[t], low)
+                if job is None:
+                    return _C.fors_sub(_tpl, key.sk_seed, tree0, kp0, t, j << sub, sub, fors[t], low)
+                g = (t << up) + j
+                while not job.ready(g):     # no yield: _treehash calls this plainly, and it is
+                    pass                    # at most about two subtrees, under 10 ms
+                x = job.out(g)
+                if len(x) > N:
+                    low[:] = x[N:]
+                    x = x[0:N]
+                return x
 
             root = yield from _treehash(part, lambda h, i, l, r_, t=t: _h(0, FTREE, tree0, kp0, (t << 8) | (sub + h), i, l + r_),
-                                        ps.a - sub, 0, fors[t] >> sub, auth, sub, 1)
+                                        up, 0, fors[t] >> sub, auth, sub, 1)
             sig[o:o + N] = low[0:N]
             for j in range(sub):
                 auth[j] = low[N * (j + 1):N * (j + 2)]
@@ -467,6 +508,8 @@ def sign(key, msg, prog=None):
         for x in auth:
             sig[o:o + N] = x
             o += N
+    if job is not None:
+        _D.close()
     m = _hm(0, FROOTS, tree0, kp0, roots)
     for layer, h in enumerate(ps.hs):
         tree, kp = path[layer]

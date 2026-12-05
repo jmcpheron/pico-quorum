@@ -2,13 +2,13 @@
 
 *Draft script, 2026-12-05. Not recorded. **Most of this is other people's drafts, and a plan of
 ours.** Ethereum's post-quantum signature for accounts is not chosen, and its numbers are not
-final. The bench shown is a sketch that has run in the emulator only. Its facts and their sources
+final. The bench shown is a sketch. It has run on one board, Mono board 2, for one set. Its facts and their sources
 are in [PQ-BENCH.md](../PQ-BENCH.md). The script says "draft" and "plan" where it is one.*
 
 | | |
 |---|---|
 | for | people following Ethereum's post-quantum work, and hardware people who ask what it will cost a signer |
-| length | about 4:20 (650 words) |
+| length | about 4:55 (740 words) |
 | the one idea | Ethereum's draft post-quantum signature is made only of hashes: big, slow to make, quick to check, and not final. A console can show what it costs, and would use it next to its chip's key, not in place of it. |
 
 Five parts: where the discussion is, what the signature is made of, the numbers in play, a small
@@ -85,12 +85,19 @@ rules give a signer a second and a half, and 64 kilobytes of memory.
 
 So what does this cost a hardware signer? This bench is how we mean to find out. It runs on the
 console's own microcontroller, times the hash there, and draws the signature as it is made. It is
-a bench, not leanSPHINCS: the same shape and sizes, its own details, a test key. So far it has run
-only in our emulator. The boards come next.
+a bench, not leanSPHINCS: the same shape and sizes, its own details, a test key.
+
+*Shows: Mono board 2 on the bench, filmed, signing the kept set on its own screen. Its clock stops
+near eight seconds: "verified".*
+
+On our first board, a signature made from nothing took seventeen and a half minutes. Then the hash
+moved to C, then to hand-written assembly, and the work to both of the chip's cores. Now it takes
+seventeen seconds, and about eight once the key is made. The contest's draft budget is a second and
+a half. By arithmetic, one of the one-tree shapes would fit it. We haven't run that one yet.
 
 *Shows: Mono from above. Green over the secure element, white over the microcontroller.*
 
-This is Mono, the console we are designing. A screen, three buttons, no radio, and a key inside a
+This is Mono, the console the bench ran on. A screen, three buttons, no radio, and a key inside a
 secure element. That chip signs with one elliptic curve. It can't make a signature out of hashes.
 So a hash-based key would have to live in the microcontroller, which is easier to get into.
 
@@ -157,11 +164,18 @@ This script goes out of date faster than any other here. Read
   third party's research prototype. Say whose number it is on screen.
 - **"A second and a half, and 64 kilobytes."** sig.golf's draft rule R9, which the page says is not
   binding yet. "Submissions are not open" as of 2026-12-05.
-- **"So far it has run only in our emulator."** True on 2026-12-05. When a board has run it, say
-  which board and show its own clock. Until then no time on screen is a board's: the toy set's
-  clock is the emulator's, and the caption says so.
-- **Mono is a design.** Not ordered, nothing built (its README, 2026-11-06). Every shot of it is a
-  render, and the video says so on screen.
+- **"Seventeen and a half minutes", "seventeen seconds", "about eight".** Mono board 2, "7740 top
+  tree kept": 1,047 s from cold with `viper` (2026-12-04); 16.7 s from cold and 8.4 s warm with C,
+  assembly and both cores (2026-12-05), every signature checked
+  ([PQ-BENCH.md](../PQ-BENCH.md#mono-2-step-by-step)). A warm signature varies with the search:
+  6.8 to 8.4 s in four runs. Film board 2's own clock. The toy set's clock is the emulator's, and
+  its caption says so.
+- **"By arithmetic, one of the one-tree shapes would fit it."** "4660 one tree, fast": 29,737
+  typical hashes at the 33,660 a second measured for the kept set is 0.9 s. Not run on a board, and
+  the one-tree sets do more in Python. If one has run by the day, say its time instead, and if it
+  missed, say that.
+- **"The console the bench ran on."** Mono's README describes the design. Board 2 is a bench board:
+  its key chip holds no key. Say "render" on screen over a render, and nothing over footage.
 - **"It can't make a signature out of hashes."** True of the ATECC608C. If a secure element that
   can is on sale by the time this is recorded, the plan may change: check before saying "would
   have to live in the microcontroller".

@@ -42,7 +42,7 @@ the bench's own screens ([PQ-BENCH.md](../PQ-BENCH.md)).
 
 | | video | for | length | status |
 |---|---|---|---|---|
-| 10 | [A post-quantum signature, on a small screen](post-quantum.md) | people following Ethereum's post-quantum work | 4:20 | draft script; other people's drafts and a plan of ours. Not on the Learn page |
+| 10 | [A post-quantum signature, on a small screen](post-quantum.md) | people following Ethereum's post-quantum work | 4:55 | draft script; other people's drafts and a plan of ours. Not on the Learn page |
 
 The lengths are targets, at about 150 spoken words a minute.
 
