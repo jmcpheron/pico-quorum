@@ -32,6 +32,38 @@ _st = K.st
 _tpl = bytearray(200)       # a block as every one-block hash starts: the public seed, the closing pad
 _tpl[K.RATE - 1] = 0x80
 _pack = struct.pack_into
+try:
+    import pq_kc as _C      # the "c" engine's own hashes, when the board has pq_kc.mpy
+except ImportError:
+    _C = None
+try:
+    import pq_dual as _D    # the second core (pq_dual.py), for the C calls
+except ImportError:
+    _D = None
+_fast = False               # the "c" engine is in use: whole hashes in C, not just the permutation
+_two = False                # and the second core runs half its calls
+TWO = True                  # use the second core when there is one; cores(1) to compare
+FORS_SUB = 5                # with it, a FORS tree goes to C 32 leaves at a time, 79 permutations
+_st1 = bytearray(200)       # the second core's state, for its half of a search
+_stash = [None, None]       # a WOTS key the second core made ahead: (which, leaf)
+
+
+def _engine(name):
+    global _fast, _two
+    _fast = name == "c" and _C is not None
+    _two = _fast and TWO and _D is not None and _D.start()
+    _stash[0] = None
+
+
+def cores(n):
+    """Sign on 1 or 2 cores, with the "c" engine. Returns how many are in use."""
+    global TWO
+    TWO = n > 1
+    _engine(K.ENGINE)
+    return 2 if _two else 1
+
+
+K.on_pick.append(_engine)
 
 
 class Set:
@@ -130,12 +162,15 @@ def verify_cost(ps):
 
 def _h(layer, typ, tree, kp, a, b, d):
     """One block: Keccak-256(public seed, address, d), cut to 16 bytes."""
-    _st[0:200] = _tpl
-    _pack(">BBHIIHH", _st, N, layer, typ, 0, tree, kp, a, b)
-    n = 2 * N + len(d)
-    _st[2 * N:n] = d
-    _st[n] = 1
-    K.f(_st)
+    if _fast:
+        _C.h(_st, _tpl, layer, typ, tree, kp, a, b, d)
+    else:
+        _st[0:200] = _tpl
+        _pack(">BBHIIHH", _st, N, layer, typ, 0, tree, kp, a, b)
+        n = 2 * N + len(d)
+        _st[2 * N:n] = d
+        _st[n] = 1
+        K.f(_st)
     K.count[0] += 1
     return _st[0:N]
 
@@ -148,6 +183,9 @@ def _h32(layer, typ, tree, kp, a, b, d):
 
 def _hm(layer, typ, tree, kp, d):
     """The same over many blocks: the 64 chain ends of a WOTS key, the roots of the FORS trees."""
+    if _fast:
+        K.count[0] += _blocks(2 * N + len(d))
+        return _C.hm(_tpl, layer, typ, tree, kp, d)
     return K.keccak256(bytes(_tpl[0:N]) + struct.pack(">BBHIIHH", layer, typ, 0, tree, kp, 0, 0) + d)[0:N]
 
 
@@ -161,6 +199,10 @@ class Key:
         self.sk_prf = K.keccak256(b"pqbench message key" + seed)[0:N]
         self.root = None
         self.kept = bytearray(N << (ps.p - ps.c))   # the top tree's nodes at level c
+        # the signature's buffer, made now while the heap is whole: on a board, after a key's
+        # hundreds of thousands of small hashes, 7,740 bytes in one piece may not be free
+        # (MemoryError on Mono 2, 2026-12-05). Each sign() writes over the last signature.
+        self.sig = bytearray(ps.size())
         self.warm = False                           # kept is filled in
         self.signed = 0
 
@@ -216,6 +258,22 @@ def _wots_secret(key, layer, tree, kp, pair):
 
 def _wots_leaf(key, layer, tree, kp):
     """The public key of one WOTS key, as a leaf: 64 chains run to their ends, then hashed."""
+    if _fast:                   # all 232 permutations in one call, and a stop after it
+        if _two:                # key kp here and kp + 1 on the other core; kp + 1 is asked next
+            which = (key.sk_seed, layer, tree, kp)
+            if _stash[0] == which:
+                _stash[0] = None
+                K.count[0] += WOTS_LEAF
+                return _stash[1]
+            _D.begin(_C.wots_leaf, _tpl, key.sk_seed, layer, tree, kp + 1)
+            x = _C.wots_leaf(_tpl, key.sk_seed, layer, tree, kp)
+            _stash[1] = _D.end()
+            _stash[0] = (key.sk_seed, layer, tree, kp + 1)
+        else:
+            x = _C.wots_leaf(_tpl, key.sk_seed, layer, tree, kp)
+        K.count[0] += WOTS_LEAF
+        yield
+        return x
     ends = bytearray(L * N)
     for pair in range(L // 2):
         s = _wots_secret(key, layer, tree, kp, pair)
@@ -310,6 +368,25 @@ def search(layer, tree, kp, m, T, prog):
     """WOTS+C: count up until the digest of (m, counter) has digit sum T. One hash a try, and no
     way to know how many: the one step of signing whose length is luck. Returns (counter, digest)."""
     ctr = 0
+    while _fast:                # 64 tries a call, in C; with two cores, the next 64 on the other
+        n = 128 if _two else 64
+        if _two:
+            _D.begin(_C.search, _st1, _tpl, layer, tree, kp, m, T, ctr + 64, 64)
+        r = _C.search(_st, _tpl, layer, tree, kp, m, T, ctr, 64)
+        if _two:
+            r1 = _D.end()
+            if r < 0 and r1 >= 0:   # the lowest counter wins, as on one core
+                r = r1
+                _st[0:N] = _st1[0:N]
+        if r >= 0:              # counted as one core would: the tries past the find are not
+            K.count[0] += r - ctr + 1
+            prog.tries.append(r + 1)
+            prog.trying = 0
+            return r, _st[0:N]
+        K.count[0] += n
+        ctr += n
+        prog.trying = ctr
+        yield
     while True:
         d = _h(layer, WMSG, tree, kp, 0, 0, m + ctr.to_bytes(4, "big"))
         s = 0
@@ -327,8 +404,8 @@ def search(layer, tree, kp, m, T, prog):
 
 
 def sign(key, msg, prog=None):
-    """Sign 32 bytes. Returns the signature: R, the FORS part, then for each layer a counter,
-    64 chain values and the path to its root."""
+    """Sign 32 bytes. Returns the signature, in key.sig: R, the FORS part, then for each layer a
+    counter, 64 chain values and the path to its root."""
     ps = key.ps
     prog = prog or Progress()
     key.use()
@@ -338,13 +415,41 @@ def sign(key, msg, prog=None):
     path = _path(ps, idx)
     prog.fors, prog.path = fors, path
     tree0, kp0 = path[0]
-    sig = bytearray(ps.size())
+    sig = key.sig
     sig[0:N] = r
     o = N
     prog.next()                                             # FORS
     roots = bytearray(ps.k * N)
+    sub = min(FORS_SUB, ps.a)
+    low = bytearray(N * (sub + 1))      # the C's secret and lower path, for the opened leaf
     for t in range(ps.k):
         auth = [None] * ps.a
+        if _fast:                       # subtrees of 2^sub leaves in C, the levels above them here
+            more = [None, -1]           # subtree j + 1, made on the other core with j
+
+            def part(j, t=t, more=more):
+                K.count[0] += (1 << sub) // 2 + 2 * (1 << sub) - 1
+                if more[1] == j:
+                    return more[0]
+                if _two and j + 1 < 1 << (ps.a - sub):
+                    # only the subtree with leaf fors[t] writes low, so the two never share it
+                    _D.begin(_C.fors_sub, _tpl, key.sk_seed, tree0, kp0, t, (j + 1) << sub, sub, fors[t], low)
+                    x = _C.fors_sub(_tpl, key.sk_seed, tree0, kp0, t, j << sub, sub, fors[t], low)
+                    more[0], more[1] = _D.end(), j + 1
+                    return x
+                return _C.fors_sub(_tpl, key.sk_seed, tree0, kp0, t, j << sub, sub, fors[t], low)
+
+            root = yield from _treehash(part, lambda h, i, l, r_, t=t: _h(0, FTREE, tree0, kp0, (t << 8) | (sub + h), i, l + r_),
+                                        ps.a - sub, 0, fors[t] >> sub, auth, sub, 1)
+            sig[o:o + N] = low[0:N]
+            for j in range(sub):
+                auth[j] = low[N * (j + 1):N * (j + 2)]
+            roots[t * N:t * N + N] = root
+            o += N
+            for x in auth:
+                sig[o:o + N] = x
+                o += N
+            continue
         pair = [None, -1]
 
         def leaf(j, t=t, pair=pair):

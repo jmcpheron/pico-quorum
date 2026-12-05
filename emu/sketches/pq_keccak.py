@@ -5,6 +5,8 @@
 #   "py"     plain Python, 64-bit lanes. Runs anywhere: the emulator, CPython, any board.
 #   "viper"  pq_kfv.py, 32-bit words in MicroPython's viper. Machine code on a board; in the
 #            emulator it runs as bytecode, far slower than "py".
+#   "c"      pq_kc.mpy, a native module in C (hardware/console-rp/bench/pq_kc/), on a board that
+#            has it. With it pq_sig.py runs whole hashes, WOTS keys and searches in C too.
 #
 # pick() checks each engine against known answers, times it, and keeps the fastest that passed.
 # firmware/keccak.py is the console's own, kept for the Safe hash; nothing here touches it.
@@ -17,6 +19,7 @@ count = [0]                     # permutations run since the last reset
 ENGINE = "py"
 RATES = {}                      # engine -> permutations a second, as pick() measured it
 FAILED = {}                     # engine -> why it was not used
+on_pick = []                    # called with the engine's name each time pick() picks one
 
 _RC = (
     0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
@@ -132,6 +135,13 @@ def engines():
         out["viper"] = pq_kfv.f1600
     except Exception as e:          # no viper on this build, or it would not compile
         FAILED["viper"] = repr(e)
+    try:
+        import pq_kc
+        out["c"] = pq_kc.f1600
+    except ImportError:             # no pq_kc.mpy on this board: not a failure
+        pass
+    except Exception as e:          # there, but built for another MicroPython or chip
+        FAILED["c"] = repr(e)
     return out
 
 
@@ -154,4 +164,6 @@ def pick(only=None):
     if best is None:
         raise RuntimeError("no Keccak engine gave the known answers: %r" % (FAILED,))
     ENGINE, f = best, engines()[best]
+    for fn in on_pick:
+        fn(best)
     return best

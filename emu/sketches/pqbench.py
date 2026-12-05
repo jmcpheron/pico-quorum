@@ -280,8 +280,13 @@ def do(a):
         view = "home"
 
 
+def engine():
+    """The engine's name, and "x2" when the second core signs too (pq_dual.py)."""
+    return K.ENGINE + (" x2" if S._two else "")
+
+
 def engine_line():
-    return ("%s: %s hashes/s" if SMALL else "Keccak: %s, %s a second") % (K.ENGINE, comma(K.RATES[K.ENGINE]))
+    return ("%s: %s hashes/s" if SMALL else "Keccak: %s, %s a second") % (engine(), comma(K.RATES[K.ENGINE]))
 
 
 def boot(i):
@@ -337,6 +342,10 @@ def tick(_):
         sys.print_exception(e)
         error = e
         stop()
+        try:                        # say why on the screen, not just a blank one
+            say(("stopped: %r" % e)[:36])
+        except Exception:
+            pass
 
 
 # ---- the screens ---------------------------------------------------------------------------
@@ -371,7 +380,7 @@ def draw_home():
     ps = S.SETS[sel]
     header("Post-quantum bench", "%d/%d" % (sel + 1, len(S.SETS)) if SMALL else "", True)
     y = 21 if SMALL else 28
-    text("Keccak: %s, %s a second" % (K.ENGINE, comma(K.RATES[K.ENGINE])), 6, y, "sans12", GREY)
+    text("Keccak: %s, %s a second" % (engine(), comma(K.RATES[K.ENGINE])), 6, y, "sans12", GREY)
     if not SMALL:
         right("to sign here, about", W - 6, y, "sans12", DIM)
     if SMALL:
@@ -699,7 +708,7 @@ def start():
     d.frames(A.render, d, 0, W, H)
     K.pick()
     calibrate()
-    print("pqbench: Keccak engine", K.ENGINE, K.RATES, K.FAILED or "")
+    print("pqbench: Keccak engine", engine(), K.RATES, K.FAILED or "")
     view, dirty, intro_i, drawn = ("intro" if INTRO else "home"), True, 1, time.ticks_ms()
     timer = board.timer("tick", PERIOD, tick)
 

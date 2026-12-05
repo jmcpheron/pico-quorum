@@ -9,6 +9,15 @@
 > - **It has run on one board, Mono board 2, on 2026-12-04** ([First board](#first-board-mono-2)).
 >   `viper` compiles there and gives 666 hashes a second. "7740 top tree kept" signed twice, in
 >   9:07 and 8:29, and both checked.
+> - **With Keccak in C (the `c` engine, 2026-12-05), the same set signs in 52.6 s and 49.9 s**,
+>   about ten times faster, and both checked ([The c engine](#the-c-engine-on-mono-2)). The black
+>   screen was a `MemoryError` the bench hid; it is fixed.
+> - **With FORS in C too and the clock at 200 MHz: 29.5 s from a made key's start, 27.7 s warm**,
+>   and the key in 26.6 s. About 18 times viper's rate.
+> - **On both cores: 16.4 s, 15.5 s warm, the key in 14.1 s** ([Two cores](#two-cores-on-mono-2)),
+>   1.8 times one core. A signature from cold is now about 30 seconds, from 17.5 minutes.
+> - **With the permutation in assembly: 10.7 s, 10.3 s warm, the key in 9.0 s**, and 7.4 s for a
+>   signature with the screen and timer out of the way ([Assembly](#keccak-in-assembly-on-mono-2)).
 > - **It is a sketch.** It is in no firmware image, uses no chip and no network, and signs nothing
 >   for a Safe. Its key comes from a seed printed in the source, so it is worth nothing.
 > - The drafts move every week. Read the dates, and the [sources](#sources) before repeating a number.
@@ -172,6 +181,11 @@ someone else's signature in well under a second at any rate that makes signing b
 | console-rp | | not run | |
 | Mono (board 2, RP2350 at MicroPython's default clock) | `viper` (machine code) | 666 at boot; 466 to 485 while signing, drawing included | 2026-12-04 |
 | the same | `py` | 14.5 | 2026-12-04 |
+| the same | `c` (`pq_kc.mpy`, C) | 6,842 at boot, one Python call each; 8,030 inside a WOTS key (124.5 µs) | 2026-12-05 |
+| the same at 200 MHz (`machine.freq`, for one reading) | `c` | 10,720 inside a WOTS key (93.3 µs) | 2026-12-05 |
+| the same, 150 MHz | `c`, bit-interleaved | 8,420 inside a WOTS key (118.8 µs); the 64-bit code 124.5 µs | 2026-12-05 |
+| the same, 200 MHz (`pqbench_rp.py`'s `CLOCK`) | `c`, bit-interleaved | 9,483 at boot, one Python call each; 11,220 inside a WOTS key (89.1 µs) | 2026-12-05 |
+| the same, 200 MHz | `c`, assembly (`kc_perm.S`) | 12,992 at boot, one Python call each; 18,000 inside a WOTS key (11,119 cycles) | 2026-12-05 |
 
 `viper` is MicroPython's way of compiling a function to machine code (`pq_kfv.py`). On a board it
 should be the fast engine. That is the claim to test first: nobody here has run it on an RP2350 or
@@ -261,10 +275,47 @@ What happened, in order:
    minutes; with the key and its kept level already made, about 8.5. Nothing read the port during
    this run, and the screen did not go black. The REPL was still on the UART.
 
-**Not known yet:** why the first two went black and the last two did not. A start with D1 and a
-quiet port both happened in the fourth run, so what is left of the three differences is the REPL
-on the UART. Not shown: that it is the cause. Nor the times for the other sets. The emulator, at
-240 × 135 with the toy set, went from the key to a checked signature without a fault.
+**Why it went black** was found on 2026-12-05 with the `c` engine (next section): at the hand-off
+from key to signature, `sign()` asked for the signature's 7,740 bytes in one piece and the heap had
+no such piece. The bench catches any error, stops, and `stop()` clears the screen to its background,
+so a `MemoryError` looked like a black screen with the backlight on, and the core went on running.
+Not shown: that the first two runs failed the same way, since nothing recorded their error. It
+fits where they stopped. The fixes: the buffer is made with the key, while the heap is whole
+(`Key.sig`), and a stop on an error now shows it on the screen.
+
+## The c engine on Mono 2
+
+2026-12-05, Mono board 2, the same MicroPython v1.26.1. `pq_kc.mpy` is Keccak in C as a native
+module (`hardware/console-rp/bench/pq_kc/`): it loads into the stock MicroPython, so the firmware is
+unchanged. It has the permutation, and the work pq_sig.py does most: one hash, a whole WOTS key
+(232 permutations in one call), the long hashes and the search. pq_sig.py uses those whenever the
+`c` engine is picked. `pqbench.sh` loads the module if it is built.
+
+How it was checked: `pq_keccak.pick()` on the board checks the known answers before using it, and
+`pq_kc/host_test.py` builds the same C on a computer and runs pq_sig.py with `c` and with `py`.
+They gave the same public key, the same two signatures and the same counts for the toy set, "7740
+top tree kept" and "4164 one tree, small" (1.9 million permutations).
+
+1. **The first run went black after the key, in about 30 seconds.** The REPL said why:
+   `MemoryError: memory allocation failed, allocating 7740 bytes`, at the start of the signature,
+   with `pqbench.error` set. That is the fix above.
+2. **With the fix, "7740 top tree kept" from cold**, started from the REPL, read every 10 s:
+
+   | | hashes | `c` | `viper` (2026-12-04) | faster |
+   |---|---|---|---|---|
+   | the key, the kept level filled | 238,592 | 38.1 s | 500.8 s | 13.1 × |
+   | the signature, 7,740 bytes | 249,279 | 52.6 s | 546.6 s | 10.4 × |
+   | the check | 515 | 0.24 s | 1.45 s | 6 × |
+
+   It checked. The counts are the viper run's to the hash.
+3. **A second signature, warm:** 232,193 hashes in 49.9 s (viper 508.9 s), checked. So a signature
+   here is now about 1.5 minutes from cold and 50 seconds with the key made, against 17.5 and 8.5.
+
+Where the 50 seconds go, worked out from the counts and the times above (not each one timed): the
+two lower trees' WOTS keys, 118,784 permutations at 124.5 µs, about 15 s; FORS, 61,416 hashes
+each through a Python call of about 250 µs, about 15 s; the searches, about 50,000 permutations
+in C, about 6 s; the rest in drawing and Python. A permutation in C takes about 18,700 cycles at
+150 MHz. At 200 MHz it took 93.3 µs, so the time goes with the clock.
 
 ## On Mono
 
@@ -402,3 +453,154 @@ Read 2026-12-05.
 Not read: a news item of 2026-12-04 on what Vitalik Buterin said of the account upgrade (the page
 gave an error). And no source was found for an ESP32 figure that has gone round (15.2 s and
 28.5 s): don't repeat it from here.
+
+## FORS in C and 200 MHz, on Mono 2
+
+2026-12-05, the same board and MicroPython, three changes on top of the `c` engine:
+
+- **FORS in C.** `pq_kc.fors_sub` makes 32 leaves of a FORS tree and their subtree in one call
+  (79 permutations), and pq_sig.py joins the subtrees, five levels, in Python (`FORS_SUB`).
+- **A bit-interleaved permutation.** Each 64-bit lane is held as two 32-bit words, its even bits
+  and its odd bits, so a rotation is two 32-bit rotations (`gen_bi.py` writes `kc_bi.h`). The plain
+  64-bit code stays in the module as `f1600_64`, to compare.
+- **200 MHz.** `pqbench_rp.py` sets `machine.freq(200_000_000)` before anything else (`CLOCK`).
+  MicroPython starts the RP2350 at 150 MHz. The UART, the screen and the buttons worked at 200.
+
+Checked as before: the known answers on the board for both permutations, and `host_test.py` with
+the same public key, signatures and counts as `py` for the toy set and "7740 top tree kept".
+
+**The permutation, timed on the board** (µs a permutation, inside a C call that runs many):
+
+| | 150 MHz | 200 MHz |
+|---|---|---|
+| 64-bit | 124.5 | 93.3 |
+| bit-interleaved | 118.8 | 89.1 |
+
+So bit interleaving gave 5 %, not more. The compiled code has the rotations folded into its XORs
+as it should, and it takes about 17,800 cycles a permutation with each hash's setup. Published
+assembly for this class of core is said to take about 12,000 to 13,000 cycles (not checked here),
+so what is left in the permutation itself is about a quarter, and it would take assembly.
+
+**"7740 top tree kept", started from the REPL:**
+
+| | hashes | 200 MHz, FORS in C | `c` at 150 MHz, before | `viper` |
+|---|---|---|---|---|
+| the key | 238,592 | 26.6 s | 38.1 s | 500.8 s |
+| the first signature | 249,279 | 29.5 s | 52.6 s | 546.6 s |
+| a warm signature | 232,193 | 27.7 s | 49.9 s | 508.9 s |
+| the check | 515 | 0.11 s | 0.24 s | 1.45 s |
+
+All checked. To tell the clock from the rest, one warm signature ran with FORS in C at 150 MHz:
+214,909 hashes (another message, so other searches) in 35.6 s, 6,040 a second. Against 4,650 a
+second before FORS went to C and 8,380 at 200 MHz: FORS in C and the interleaving gave 1.30 times,
+the clock 1.39 times, and together with the `c` engine about 18 times viper's 456 a second while
+signing. From cold, a signature is now about 56 seconds; with the key made, about 28.
+
+## Two cores, on Mono 2
+
+2026-12-05, the same board, 200 MHz. `pq_dual.py` runs a worker on the RP2350's second core, one C
+call at a time (MicroPython has no global lock on the RP2350, so the cores run at once). With the
+`c` engine, pq_sig.py gives it half the work:
+
+- **WOTS keys** in pairs: key *i* on the first core, *i* + 1 on the second. All of the key and
+  both lower trees of a signature.
+- **FORS subtrees** in pairs, the same way.
+- **The search** in two: counters *c* to *c* + 63 on the first core, *c* + 64 to *c* + 127 on the
+  second. The lowest counter that works wins, so a signature is the one a single core makes, and
+  the count is a single core's: tries past the find are not counted.
+
+Every hand-off is taken back before the bench's slice ends, so a stop never leaves work on the
+second core. The bench's timer runs on the first. The screen says "c x2"; `pq_sig.cores(1)` goes
+back to one core. Without `_thread` (the emulator) it is one core.
+
+Checked: `host_test.py` runs the C on two threads (ctypes lets go of Python's lock, so they run at
+once), on one, and `py`. All three gave the same public key, signatures and counts for the toy
+set, "7740 top tree kept" and "4164 one tree, small".
+
+**"7740 top tree kept", 200 MHz:**
+
+| | hashes | two cores | one core | a second, two cores |
+|---|---|---|---|---|
+| the key | 238,592 | 14.1 s | 26.6 s | 16,940 |
+| the first signature | 249,279 | 16.4 s | 29.5 s | 15,170 |
+| a warm signature | 232,193 | 15.5 s | 27.7 s | 15,010 |
+| the check | 515 | 0.20 s | 0.11 s | |
+
+All checked. In the same session, one core for one warm signature (`cores(1)`): 214,909 hashes in
+25.7 s, 8,360 a second, so two cores gave 1.80 times on a signature and 1.89 on the key. The rest
+is the first core's Python between calls, the screen, and the waits. The check runs on one core
+and its time is mostly drawing.
+
+From viper at 150 MHz to this: the key 500.8 s to 14.1 s, a warm signature 508.9 s to 15.5 s, about
+33 times.
+
+## Keccak in assembly, on Mono 2
+
+2026-12-05, the same board, 200 MHz, both cores. The permutation is now Thumb-2 assembly
+(`kc_perm.S`, written by `gen_asm.py`), and the C around it was rewritten to suit it:
+
+- **Lazy rotation.** No rotation is done on its own. Each is folded into the shifted operand of
+  the `eor` or `bic` that next uses the word, which costs nothing on this core, and the generator
+  tracks the rotation each stored word still owes. Where the code loops, every fourth round puts
+  the words back square.
+- **One pass a round.** Each output plane is loaded, has theta, rho, pi, chi and iota done in
+  registers, and is stored. The column parities the next round needs are built up in registers on
+  the way, so no word is read twice.
+- **No conversion inside.** Every value stays in the bit-interleaved form from hash to hash: a
+  chain's steps, a tree's nodes, the sponge that hashes a WOTS key's 64 chain ends. Bytes are
+  converted only when they come from Python or go back to it. The search checks a digest's digit
+  sum by counting bits in the interleaved words (the even bits once, the odd bits twice), with no
+  conversion at all.
+- **A short last round.** A one-block hash reads two or four lanes, so its last round makes only
+  the first plane (`kc_perm5_asm`).
+
+How it was checked:
+
+- In an ARM emulator (unicorn 2.1.4, Cortex-M33), against the Python permutation: 20 random
+  states, both forms. Then the whole of `kc_core.c` built for the M33 with the assembly, against
+  the same C built for the computer with the C permutation (`kc_bi.h`), on random inputs: the
+  permutation, one-block hashes of 0 to 102 bytes, long hashes of 0 to 1,024 bytes, WOTS keys,
+  searches (finds and their digests) and FORS subtrees. All the same.
+- `host_test.py`: the C (two threads, one) and `py` gave the same public key, signatures and counts
+  for the toy set, "7740 top tree kept" and "4164 one tree, small".
+- On the board, `pq_keccak.pick()` checked the known answers, and every signature below checked.
+
+**Instructions and cycles a permutation** (the emulator counts instructions; the board's DWT cycle
+counter counts cycles):
+
+| | instructions | cycles on the board |
+|---|---|---|
+| the C, with its conversion | 15,532 | |
+| the C, inside a WOTS key, all included | 15,752 | 17,820 |
+| the assembly, one-block form / whole | 9,120 / 9,400 | |
+| the assembly, inside a WOTS key, all included | 9,356 | 11,119 |
+
+So 1.60 times fewer cycles. The assembly runs at about 1.19 cycles an instruction. Loading theta's
+words in runs instead of pairs changed nothing (11,137). Likely, not shown: the code runs from
+SRAM, so fetching it shares the bus with the loads and stores, and the bus sets the pace.
+
+**"7740 top tree kept", the bench, both cores, 200 MHz:**
+
+| | hashes | assembly | C (before) |
+|---|---|---|---|
+| the key | 238,592 | 9.0 s | 14.1 s |
+| the first signature | 249,279 | 10.7 s | 16.4 s |
+| a warm signature | 232,193 | 10.3 s | 15.5 s |
+| the check | 515 | 0.08 s | 0.20 s |
+
+All checked, the counts as before. The same signer run from the REPL with the bench stopped (no
+screen, no timer), to see what the bench itself costs:
+
+| | one core | two cores |
+|---|---|---|
+| the key | 13.5 s, 17,679 a second | 6.9 s, 34,408 a second |
+| a signature | 14.2 s | 7.4 s |
+
+One core runs at 98 % of the assembly's own rate, and two cores give 1.9 to 1.95 times one. So in
+the bench about 3 seconds of a 10.3-second signature are the bench: its timer gives hashing 26 ms
+of every 30, it redraws the screen every 300 ms, and the second core waits while the first draws.
+From viper at 150 MHz (8.5 minutes) to here: a signature in 7.4 s of hashing, about 69 times.
+
+On the way, a lesson for loading: with the pogo pins on, the probe keeps the RP2350 powered, so
+unplugging the USB-C resets only the link chip. After a soft reset from the raw REPL the board's
+REPL was off the UART, and only `probe-rs reset` brought it back.

@@ -59,7 +59,7 @@ def roundtrip(ps, seed, msgs):
         warm = key.warm
         prog = S.Progress()
         K.count[0] = 0
-        sig = S.run(S.sign(key, msg, prog))
+        sig = bytes(S.run(S.sign(key, msg, prog)))     # a copy: sign() writes over key.sig
         used = K.count[0]
         steps = S.cost(ps, warm)
         want = sum(c for _, kind, c in steps if kind != "grind") + sum(prog.tries)
