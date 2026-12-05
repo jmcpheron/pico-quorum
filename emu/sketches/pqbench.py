@@ -19,7 +19,8 @@
 #                               D2 at the list the Keccak engine
 #   When a signature is done:   D0 (or up/down) turns the page, picture or numbers; D1 or A again
 # Over the REPL: pqbench.act("go"), pqbench.R (the run), pqbench.HIST, pqbench.stop().
-# For pictures: pqbench.reel(i, n) draws frame i of a replay with no hashing (see reel).
+# For pictures (tools/pqgifs): pqbench.boot(i) draws frame i of the boot screen, and
+# pqbench.reel(i, n) frame i of a replay with no hashing (see reel).
 import time, gc, math
 import board
 import lcd as L
@@ -283,6 +284,18 @@ def engine_line():
     return ("%s: %s hashes/s" if SMALL else "Keccak: %s, %s a second") % (K.ENGINE, comma(K.RATES[K.ENGINE]))
 
 
+def boot(i):
+    """Frame i of the boot screen; past its end, the last."""
+    d.frames(A.render, d, min(i, A.INTRO_FRAMES - 1), W, H, engine_line())
+
+
+def pick(name):
+    """Pick a set by a part of its name: pick("four trees")."""
+    global sel, dirty
+    sel = [i for i, s in enumerate(S.SETS) if name in s.name][0]
+    dirty = True
+
+
 def tick(_):
     global job, view, dirty, drawn, error, intro_i, fx
     try:
@@ -296,7 +309,7 @@ def tick(_):
         now = time.ticks_ms()
         if view == "intro":
             if time.ticks_diff(now, drawn) >= 50:
-                d.frames(A.render, d, min(intro_i, A.INTRO_FRAMES - 1), W, H, engine_line())
+                boot(intro_i)
                 drawn = now
                 intro_i += 1
                 if intro_i >= A.INTRO_FRAMES + 14:
@@ -620,7 +633,7 @@ def draw():
 # steps in their order, each as long as its share of the hashes (three frames at the least), each
 # search as long as a draw of chance made it. The counts are the cost model's, which the tests
 # hold equal to the signer's. No time is shown, because none was measured. Frames in order from
-# 0. For GIFs, in the emulator: pqbench.stop(), pqbench.sel = 1, then reel(0), reel(1), ...
+# 0. For GIFs, in the emulator: pqbench.stop(), pqbench.pick("three trees"), then reel(0), reel(1), ...
 REEL = None
 REEL_CHECK = 8      # frames of the check
 

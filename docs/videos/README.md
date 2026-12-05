@@ -1,14 +1,15 @@
 # Explainer videos: the scripts
 
-*Started 2026-11-09. Nine draft scripts. No video is recorded yet.*
+*Started 2026-11-09. Ten draft scripts. No video is recorded yet.*
 
 Short videos that explain why a multisig, and what Picoquorum adds to one. The videos are made in
 another project. This folder holds what they say: one script per video, written and checked here,
 next to the docs they draw on. [The Learn page](https://picoquorum.app/learn/) (built from
-[`web/src/learn.html`](../../web/src/learn.html)) has a card for each, with a box where its
-thumbnail will go.
+[`web/src/learn.html`](../../web/src/learn.html)) has a card for each of the first nine, with a
+box where its thumbnail will go.
 
-The videos are in three areas, as on the Learn page.
+The first nine are in three areas, as on the Learn page. The tenth is in an area of its own and
+has no card yet.
 
 **Start here**: why a multisig, and what an approval looks like.
 
@@ -35,6 +36,13 @@ one picture and can be recorded as one.
 | 7 | [A new key, from the bench to your Safe](new-key.md) | someone about to get a key | 3:45 | draft script; mostly a plan |
 | 8 | [A key with no backup](no-backup.md) | owners | 2:10 | draft script |
 | 9 | [What it protects, and what it doesn't](threat-model.md) | owners, and their co-owners | 2:30 | draft script |
+
+**What's coming**: Ethereum's post-quantum plans, and what they would ask of a console. Shown on
+the bench's own screens ([PQ-BENCH.md](../PQ-BENCH.md)).
+
+| | video | for | length | status |
+|---|---|---|---|---|
+| 10 | [A post-quantum signature, on a small screen](post-quantum.md) | people following Ethereum's post-quantum work | 4:20 | draft script; other people's drafts and a plan of ours. Not on the Learn page |
 
 The lengths are targets, at about 150 spoken words a minute.
 

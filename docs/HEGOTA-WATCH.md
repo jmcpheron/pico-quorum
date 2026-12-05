@@ -20,7 +20,8 @@ that way.
 | [8250](https://eips.ethereum.org/EIPS/eip-8250) Keyed nonces | Many independent nonce lanes per account | **Parallel approval queues** (say "payroll" and "treasury moves") so one stuck proposal doesn't block the rest. Catch: Safe keeps its nonce in its own contract, so this needs a frame-native multisig or a future Safe. |
 | [8272](https://eips.ethereum.org/EIPS/eip-8272) Recent roots | Frames can reference recent state roots | Mostly for privacy-pool withdrawals and expiring transactions. Maybe approvals that expire; low priority for us. |
 | [8151](https://eips.ethereum.org/EIPS/eip-8151) Account-code-restricted ecRecover, [8298](https://eips.ethereum.org/EIPS/eip-8298) SETCODEFROM | Paths for accounts to leave secp256k1 keys behind | Our signers never had a k1 key. Good for the ecosystem's direction, nothing to build. |
-| ML-DSA verification precompiles | Cheap on-chain post-quantum signature checks | **Post-quantum keys, but not with today's chips.** Neither the ATECC608 nor the Trust M makes ML-DSA signatures, and signing on the Pico would break "the key never leaves the chip". A new chip is a new key revision, not a new console. A hybrid owner that requires both P-256 and ML-DSA per approval is the goal to aim for. |
+| ML-DSA verification precompiles | Cheap on-chain post-quantum signature checks | **Post-quantum keys, but not with today's chips.** Neither the ATECC608 nor the Trust M makes ML-DSA signatures, and signing on the Pico would break "the key never leaves the chip". A new chip is a new key revision, not a new console. A hybrid owner that requires both P-256 and ML-DSA per approval is the goal to aim for. *2026-12-05: eip8141.io says EIP-8355, ML-DSA precompiles, was declined for Hegotá on 2026-10-08.* |
+| [8504](https://github.com/ethereum/EIPs/pull/12672) Proof frames for leanSPHINCS signatures (a draft pull request, 2026-11-17), with 8288, aggregation, behind it | A frame carries a signature made only of hashes: 7,740 bytes in today's drafts, its parameters provisional | **The same hybrid, with a hash-based second signature.** No chip we use makes one, so it would be made on the microcontroller: some hundred thousand Keccak hashes for each. [PQ-BENCH.md](PQ-BENCH.md) has where the drafts stand, the numbers, and a sketch that draws one being made. Nothing is built, and the sketch has not run on a board. |
 
 ## Little or no effect
 
@@ -45,3 +46,6 @@ nothing new.
 - [frametx-kit: hegota-testnet and EIP-8250 keyed nonces](https://github.com/JustaLab-co/frametx-kit/pull/25)
 - [Ethereum sets 2029 quantum target as Hegotá takes shape (crypto.news)](https://crypto.news/ethereum-sets-2029-quantum-target-as-hegota-takes-shape/)
 - nixo.eth's summary of the features moved to "considered" (X, 2026-09-24)
+- [eip8141.io's post-quantum roadmap](https://eip8141.io/pq-roadmap) and
+  [EIP-8504's pull request](https://github.com/ethereum/EIPs/pull/12672), read 2026-12-05. The
+  rest of that day's reading is in [PQ-BENCH.md](PQ-BENCH.md#sources).

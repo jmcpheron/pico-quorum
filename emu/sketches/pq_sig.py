@@ -10,7 +10,7 @@
 #   - a 32-byte public key: the public seed, then the root
 #   - verifying the 7,740-byte set takes 515 permutations here, the count the lean-sphincs
 #     crate reports for it
-#   - rebuilding its top tree takes 238,591 here; leanVM's pull request 655 says "about 238,593"
+#   - rebuilding its top tree takes 238,591 here; the SPHINCS- page (nconsigny) gives 238,593
 # The tree shapes, the stored levels and the "light" key of the one-tree sets are my reading of
 # those sources, not a copy of the specification.
 #

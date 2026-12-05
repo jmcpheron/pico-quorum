@@ -45,7 +45,7 @@ check([S.LAYERED.size(), S.ONE.size(), S.ONE_F.size(), S.ONE_S.size()] == [7740,
       "sizes: 7,740, 5,684, 4,660 and 4,164 bytes")
 check(S.verify_cost(S.LAYERED) == 515, "the 7,740-byte set verifies in 515 permutations")
 top = [n for label, kind, n in S.cost(S.LAYERED) if kind == "tree"][-1]
-check(top == 238591, "its top tree is 238,591 permutations (pull request 655: about 238,593)")
+check(top == 238591, "its top tree is 238,591 permutations (the SPHINCS- page: 238,593)")
 check(abs(sum(S.hit(t) for t in range(193)) - 1) < 1e-9 and 14000 < 1 / S.hit(128) < 15000 and 780 < 1 / S.hit(120) < 860,
       "WOTS+C: a try in %d hits a sum of 128, one in %d a sum of 120" % (1 / S.hit(128), 1 / S.hit(120)))
 

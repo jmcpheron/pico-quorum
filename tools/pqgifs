@@ -1,0 +1,81 @@
+#!/bin/sh
+# The post-quantum bench's pictures (emu/sketches/pqbench.py) as GIFs, for docs/PQ-BENCH.md.
+#   tools/pqgifs [--out DIR] [name ...]         every one, or the ones named, into docs/pq-bench/
+#
+# Each frame is drawn by the sketch itself in the emulator and saved as a PNG at the emulator's 2x;
+# the PNGs become a GIF with one palette for the whole animation, the last frame held 2.5 s.
+# Three kinds (the table below):
+#   boot   the bench's boot screen, frame by frame at its own 50 ms (pqbench.boot)
+#   reel   one signature of a set replayed with no hashing (pqbench.reel): the steps in their
+#          order, each as long as its share of the hashes. Counts, no times.
+#   live   a signature of the toy set signed for real, a frame every 100 ms of the emulator's
+#          clock. Its times are the emulator's, not a board's, and differ a little run to run.
+# -135 is the 240x135 panel of the Feather, console-rp and Mono, drawn on the emulator's Feather.
+cd "$(dirname "$0")/.." || exit 1
+
+# name             kind  frames  ms   board       set (a part of its name)  kept already
+TABLE='
+boot-240           boot  62      50   -           -      -
+boot-135           boot  62      50   feather-s3  -      -
+three-trees-240    reel  200     60   -           three  False
+three-trees-135    reel  200     60   feather-s3  three  False
+top-tree-kept-240  reel  150     60   -           kept   True
+four-trees-240     reel  150     60   -           four   False
+one-tree-240       reel  150     60   -           5684   False
+toy-live-240       live  340     100  -           toy    -
+'
+
+# gif DST MS: the frames in $tmp as a GIF, MS a frame.
+gif() {
+  uv run --quiet --python 3.11 --with pillow==11.3.0 python - "$tmp" "$@" <<'PY'
+import glob, os, sys
+from PIL import Image
+tmp, dst, ms = sys.argv[1], sys.argv[2], int(sys.argv[3])
+frames = [Image.open(p).convert("RGB") for p in sorted(glob.glob(tmp + "/f-*.png"))]
+w, h = frames[0].size
+picks = frames[::max(1, len(frames) // 15)] + [frames[-1]]
+sheet = Image.new("RGB", (w, h * len(picks)))
+for k, f in enumerate(picks):
+    sheet.paste(f, (0, h * k))
+pal = sheet.quantize(colors=96, method=Image.Quantize.MEDIANCUT)
+q = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+q[0].save(dst, save_all=True, append_images=q[1:], duration=[ms] * (len(q) - 1) + [2500], loop=0,
+          optimize=True, disposal=1)
+print("%4d frames %dx%d %5d KB  %s" % (len(q), w, h, os.path.getsize(dst) // 1024, dst))
+PY
+}
+
+out=docs/pq-bench
+[ "$1" != --out ] || { out=$2; shift 2; }
+want=" $* "
+[ -d emu/node_modules ] || (cd emu && npm ci --silent) || exit 1
+mkdir -p "$out"
+tmp=$(mktemp -d)
+echo "$TABLE" | while read -r name kind n ms board part kept; do
+  [ -n "$name" ] || continue
+  [ "$want" = "  " ] || case "$want" in *" $name "*) ;; *) continue ;; esac
+  rm -f "$tmp"/f-*.png
+  set -- --quiet
+  [ "$board" = - ] || set -- "$@" --board "$board"
+  case "$kind" in
+    boot) set -- "$@" --exec "pqbench.stop()" ;;
+    reel) set -- "$@" --exec "pqbench.stop()" --exec "pqbench.pick('$part')" ;;
+    # any key ends the boot screen; then pick the set and sign
+    live) set -- "$@" --wait 300 --exec "pqbench.act('go')" --wait 150 --exec "pqbench.pick('$part')" \
+            --wait 100 --exec "pqbench.act('go')" ;;
+  esac
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    case "$kind" in
+      boot) set -- "$@" --exec "pqbench.boot($i)" ;;
+      reel) set -- "$@" --exec "pqbench.reel($i, $n, $kept)" ;;
+      live) set -- "$@" --wait 100 ;;
+    esac
+    set -- "$@" --shot "$tmp/f-$(printf %03d "$i").png"
+    i=$((i + 1))
+  done
+  node emu/headless.mjs pqbench "$@" > "$tmp/log" 2>&1 \
+    || { echo "$name: the emulator failed" >&2; tail -5 "$tmp/log" >&2; exit 1; }
+  gif "$out/pqbench-$name.gif" "$ms" || exit 1
+done || exit 1
+rm -rf "$tmp"
