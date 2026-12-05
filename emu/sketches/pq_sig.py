@@ -179,6 +179,8 @@ class Progress:
         self.at = []            # the permutation count when each step began
         self.tries = []         # tries each WOTS+C search took
         self.trying = 0         # tries so far in the search that is running
+        self.fors = None        # the leaf each FORS tree gives away, once the message is hashed
+        self.path = None        # for each layer, bottom first: (tree, leaf) that signs
 
     def next(self):
         self.step += 1
@@ -334,6 +336,7 @@ def sign(key, msg, prog=None):
     r = K.keccak256(key.sk_prf + msg)[0:N]
     fors, idx = _indices(ps, _digest(key.public(), r, msg))
     path = _path(ps, idx)
+    prog.fors, prog.path = fors, path
     tree0, kp0 = path[0]
     sig = bytearray(ps.size())
     sig[0:N] = r
