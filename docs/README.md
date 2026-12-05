@@ -27,6 +27,7 @@ troubleshooting.
 - [`UPSTREAM-TRACKING.md`](UPSTREAM-TRACKING.md): what came from picowallet, and how its fixes come across
 - [`WEDGIE.md`](WEDGIE.md): wedgie (wedgie.dev), Austin Griffith's project that carries picowallet's hardware on: what it is, how it compares, what to watch
 - [`HEGOTA-WATCH.md`](HEGOTA-WATCH.md): EIPs in the next Ethereum fork that touch the console
+- [`PQ-BENCH.md`](PQ-BENCH.md): the post-quantum bench: where Ethereum's hash-based account signature (leanSPHINCS) stands, what it would ask of a console, and a sketch that draws one being made. In the emulator only so far
 - [`EMU-WEB.md`](EMU-WEB.md): the console on GitHub Pages, with your own passkey as the key: the design, and its limits
 - [`GOVERNANCE.md`](GOVERNANCE.md): the project Safe (Ethereum and Base), release approvals, the ENS name, and handing it over
 - [`TRUSTM.md`](TRUSTM.md): the Trust M profile, its ceremony, and TM1 and TM2

@@ -1,0 +1,354 @@
+# The post-quantum bench
+
+> **Notes and a sketch, 2026-12-05.** Ethereum's drafts propose a signature made only of hashes for
+> accounts, leanSPHINCS. This page says where that stands, what it would ask of a small signer, and
+> shows `pqbench`, a sketch that signs something of the same shape on a console's own screen.
+>
+> - **The bench is not leanSPHINCS.** It has the drafts' shape and byte sizes and its own details
+>   (`emu/sketches/pq_sig.py`). Its signatures verify nowhere else.
+> - **It has run in the emulator only.** No time on this page is a board's.
+> - **It is a sketch.** It is in no firmware image, uses no chip and no network, and signs nothing
+>   for a Safe. Its key comes from a seed printed in the source, so it is worth nothing.
+> - The drafts move every week. Read the dates, and the [sources](#sources) before repeating a number.
+
+| | |
+|---|---|
+| <img src="pq-bench/pqbench-boot-240.gif" width="300"> | <img src="pq-bench/pqbench-three-trees-240.gif" width="300"> |
+| **The boot screen.** A tree grows out of noise, then the name. The last line is the Keccak engine in use and how many hashes a second it gave when timed. | **One signature of the 7,740-byte set, replayed.** The steps in their order, each as long as its share of the hashes. A replay hashes nothing, so it shows counts and no times. |
+
+## What the picture shows
+
+A leanSPHINCS signature is built left to right, and so is the picture.
+
+1. **The forest** (blue wedges, on the left). Many small trees. The message picks one leaf in each
+   (the white mark), and the signature shows that leaf and the way up to its tree's top. This is
+   FORS. In the 7,740-byte set it is 24 trees of 1,024 leaves.
+2. **The trees** (green). One per layer, drawn on its side: leaves on the left, the top on the right.
+   Every leaf is a one-time key, 232 hashes to make here. A level too crowded to draw as dots is drawn
+   as bars. The leaves fill from one end to the other, and a node lights when both halves under it
+   are done.
+3. **The search** (orange sparks, on the link between two trees). A one-time key signs the top of
+   what is below it. To do that, the signer tries one counter after another until a hash comes out
+   whose digits add up to a set number. In the 7,740-byte set one try in 14,670 works. This is the
+   C of WOTS+C, and it is the part that takes as long as luck has it.
+4. **The path** (white). From the leaf that was used, up through each tree.
+5. **The public key** (the dot on the right): the top of the last tree. 32 bytes with its seed.
+
+Every step is the same hash, Keccak-256 cut to 16 bytes. The bar under the picture is the whole
+signature's work, coloured by what it went on: blue the forest, green the trees, orange the
+searches, pale the one-time keys. The torn strips, scan lines and scrambled words are the glitch
+layer: a few frames when a step ends, and always at the edge where the work is.
+
+A tree level the signer keeps in memory is drawn pale from the first frame. A key that fills only
+part of its tree shows the missing levels as ticks before the dot.
+
+## The pictures
+
+Every frame is drawn by the sketch itself, running in the emulator, at twice the panel's size.
+`tools/pqgifs` makes them all ([below](#making-the-pictures)).
+
+| | |
+|---|---|
+| <img src="pq-bench/pqbench-top-tree-kept-240.gif" width="300"> | <img src="pq-bench/pqbench-four-trees-240.gif" width="300"> |
+| **The same set, with the top tree's leaves kept** (16 KiB). The top tree is pale from the start and only its path is worked out: about half the hashes. | **Four smaller trees.** The bench's own "what if", in no draft: 8,768 bytes, under half the hashes of three trees, and one more search. |
+| <img src="pq-bench/pqbench-one-tree-240.gif" width="300"> | <img src="pq-bench/pqbench-toy-live-240.gif" width="300"> |
+| **One tall tree,** the 5,684-byte set, with its key already made and 16 KiB of it kept. One search, and one try in 829 ends it. | **Signed for real:** the toy set, small enough to finish while you watch. It makes its key, signs, and checks the signature. The clock is the emulator's, not a board's. |
+
+On the 240 × 135 panel of the Feather, console-rp and Mono:
+
+| | |
+|---|---|
+| <img src="pq-bench/pqbench-boot-135.gif" width="360"> | <img src="pq-bench/pqbench-three-trees-135.gif" width="360"> |
+
+## Where the discussion stands
+
+As read on 2026-12-05. Nothing here is final.
+
+- **Frame transactions are scheduled.** EIP-8141 is "Scheduled for Inclusion" in Hegotá and is its
+  headline change. With frames, an account's own code decides what a valid signature is. Hegotá is
+  "targeted for 2027" (ethereum.org). The wider post-quantum work has a planning target of
+  "approximately 2029", and the same page says those targets "may shift".
+- **leanSPHINCS is the account signature the drafts are built around.** It is "a stateless
+  hash-based signature scheme derived from SPHINCS+" "whose final parameters remain under
+  discussion" (ethresear.ch, 2026-11-27).
+- **EIP-8504 is the draft that would put it in a frame**: "Proof frames for leanSPHINCS
+  signatures", opened 2026-11-17, status Draft. Its parameter set, signature size, gas costs and
+  limits are marked provisional, to "be finalized before the EIP is scheduled for a network
+  upgrade". Two clients from one team (ethrex and ethlambda) run it on a local network.
+- **It is one of several ways.** eip8141.io lists four ways to carry leanSPHINCS in frames, and the
+  ethresear.ch post compares four prototypes. Which one goes forward "needs to go through ACD"
+  (the developers' calls).
+- **Aggregation is the aim, and it comes later.** EIP-8288 would let a block's builder replace many
+  signatures with one proof. It is merged as a draft and not scheduled. The ethresear.ch post calls
+  signatures checked one by one "the minimum Hegotá target", and aggregation a goal "with open
+  deployment timelines".
+- **Not everyone wants leanSPHINCS.** ML-DSA is a NIST standard and leanSPHINCS is not. At the
+  developers' call of 2026-11-19 one client developer argued for ML-DSA over "non-standard
+  leanSPHINCS". A proposal for ML-DSA precompiles (EIP-8355) was declined for Hegotá on 2026-10-08
+  (both from eip8141.io).
+- **Validators get a different hash-based signature,** leanXMSS, in place of BLS. One proving
+  machine, leanVM, is meant to aggregate both kinds (pq.ethereum.org, ethereum.org).
+
+## The numbers in play
+
+Four choices set a signature's size and its cost:
+
+- **k and a:** how many trees are in the forest, and how tall. More and taller: more hashes for the
+  signer, more bytes.
+- **The trees above it:** one tall tree, or a stack of shorter ones. A stack costs a one-time
+  signature of 64 values per layer, so it is bigger. One tall tree is smaller, and can't be built
+  from nothing at each signature: the signer must make a key once and keep part of it.
+- **The target sum,** T: the number the search looks for. A higher sum makes a signature that is
+  quicker to check, and a longer search.
+- **What the signer keeps.** 16 KiB of one tree level halves the work of the 7,740-byte set.
+
+What others have published:
+
+| set | where it is from | bytes | what its source says it costs to sign |
+|---|---|---|---|
+| three trees: forest of 24 × 2¹⁰, then trees of height 8, 8 and 10 | leanVM pull request 655 (merged 2026-11-03), "Aligning with ethereum/EthLib#152". The ethresear.ch experiments use this size. | 7,740 | "~0.5 M" permutations keeping nothing (the SPHINCS- page). To check: 492 (the pull request) or 515 (a Rust crate) |
+| one tree of height 26 | the SPHINCS- page, a third party's research prototype | 5,684 | 73.5 K, with a "light" key: 1.91 M once to make, 16 KiB kept |
+| the same, small | the same page | 4,164 | 159 K |
+| the same, fast | the same page | 4,660 | 38.4 K |
+| not chosen | sig.golf, a contest being set up by leanEthereum to find better ones. "Submissions are not open." | scored on "signature bytes times worst-case verification work" | its draft rules name a signer's targets, and say they are not binding yet: 1.5 s to sign, 60 s to make a key, "64 KiB working RAM" |
+
+leanVM's README says of its own: "This is not the definitive parameter set."
+
+What the bench counts for its own shape of each (`pq_sig.py`; a hash here is one run of Keccak's
+permutation). The three signing columns are a lucky search (1 in 20), a typical one, and an
+unlucky one (1 in 20):
+
+| the bench's set | bytes | making the key | signing: lucky | typical | unlucky | checking | kept | hashes a second for 1.5 s |
+|---|---|---|---|---|---|---|---|---|
+| 7740 three trees | 7,740 | 238,591 | 431,788 | 459,016 | 512,152 | 515 | nothing | 306,000 |
+| 7740 top tree kept (after the first) | 7,740 | 238,591 | 194,220 | 221,448 | 274,584 | 515 | 16 KiB | 148,000 |
+| 8768 four trees (the bench's own) | 8,768 | 14,911 | 171,570 | 205,400 | 265,285 | 588 | nothing | 137,000 |
+| 5684 one tree | 5,684 | 1,908,761 | 64,529 | 65,061 | 66,971 | 377 | 16 KiB | 43,000 |
+| 4660 one tree, fast | 4,660 | 1,908,761 | 28,731 | 29,737 | 33,345 | 310 | 16 KiB | 20,000 |
+| 4164 one tree, small | 4,164 | 1,908,761 | 136,932 | 146,350 | 180,136 | 272 | 16 KiB | 98,000 |
+
+The last column is arithmetic: the typical count divided by 1.5, sig.golf's draft target.
+
+Where the bench and its sources differ:
+- The sizes agree exactly, and `test-vectors/pqbench_test.py` checks them.
+- Checking the 7,740-byte set: 515 here and in the crate, 492 in the pull request. Not explained.
+- Its top tree: 238,591 here, 238,593 on the SPHINCS- page.
+- The one-tree sets: the bench counts 65 K, 30 K and 146 K where that page has 73.5 K, 38.4 K and
+  159 K. The bench's "light" key and what it keeps are a reading of that page, not a copy of its
+  code.
+
+## What this asks of a small signer
+
+Three things, and the bench shows each.
+
+1. **Hashes, some hundred thousand of them.** Time is hashes divided by the board's rate, and the
+   rate is the first thing to measure. The boot screen's last line is that rate. For scale: the
+   SPHINCS- page puts a Ledger Nano S+ at 5.8 K permutations a second and the three-tree set at 86 s
+   there. Those are its estimates, and it notes two sets it measured ran about seven times slower
+   than that rate.
+2. **Luck.** The searches make one signature of the three-tree set cost 432,000 hashes and another
+   512,000. A screen has to show progress that can't promise an end time. The bench's lottery
+   screen (B, or D1 held) runs only the search, again and again, to show the spread.
+3. **Memory against time.** 16 KiB kept is half the work for the three-tree set, and is what makes
+   the one-tree sets possible at all. Kept nodes are public, so they need no protecting. They do
+   need to be right, so a signer checks its own signature before it gives it out. The bench does:
+   "signed and checked".
+
+Checking is cheap: 272 to 588 hashes. A signer that takes a minute to sign could still check
+someone else's signature in well under a second at any rate that makes signing bearable.
+
+**Rates measured so far. None is a board's.**
+
+| where | engine | hashes a second | date |
+|---|---|---|---|
+| the emulator (MicroPython as WebAssembly, on a server) | `py` | 290 to 590 | 2026-12-05 |
+| the emulator | `viper` (runs as bytecode there) | 33 to 58 | 2026-12-05 |
+| MicroPython's unix port, x86-64 server | `viper` (machine code) | about 70,000 (68,600 and 70,800) | 2026-12-05 |
+| the same | `py` | about 1,600 | 2026-12-05 |
+| a dev console (Pico 2 W) | | not run | |
+| a Feather ESP32-S3 | | not run | |
+| console-rp | | not run | |
+| Mono | | not built | |
+
+`viper` is MicroPython's way of compiling a function to machine code (`pq_kfv.py`). On a board it
+should be the fast engine. That is the claim to test first: nobody here has run it on an RP2350 or
+an ESP32-S3.
+
+## Running it
+
+In the emulator: `tools/emu run pqbench`.
+
+On a board:
+
+- **A dev console or a Feather** (a bench board with MicroPython and a USB REPL):
+  `tools/emu ship pqbench` copies the sketch and what it imports, and runs it once.
+  `ship` refuses a board that carries a console image. Leave it refused.
+- **A console-rp or a Mono.** Their USB-C reaches only the link, so the files go in over SWD, as
+  [BRINGUP.md](../hardware/console-rp/bench/BRINGUP.md) loads its bench script:
+
+  ```sh
+  hardware/console-rp/bench/pqbench.sh RPI_PICO2-20250911-v1.26.1.uf2 --dry-run   # lists the 17 files, writes nothing
+  hardware/console-rp/bench/pqbench.sh RPI_PICO2-20250911-v1.26.1.uf2
+  ```
+
+  **A bench board only.** It replaces the board's `/main.py` and filesystem. It writes the RP2350's
+  flash and nothing else: the bench never touches the key chip or the link. `--dry-run` has run
+  here. The load itself has not: no probe, no board.
+
+| | 240 × 240 (the dev console) | 240 × 135, three buttons |
+|---|---|---|
+| pick a set | up, down | D0 |
+| sign | A | D1 |
+| the lottery | B | D1 held |
+| the Keccak engine | left, right | D2, at the list |
+| back, or stop | Y | D2 |
+| when done: the picture or the numbers | up, down | D0 |
+
+**What to write down from a first board:** the boot screen's last line (engine and hashes a
+second), then the clock for "7740 three trees", for "7740 top tree kept" signed twice (the second
+is the kept one), and for "5684 one tree". The one-tree sets make a small key by default
+(`SMALL_KEY` in `pqbench.py`) and say so on the screen: a full "light" key is 1.9 million hashes.
+Put the numbers in the table above.
+
+**Not known until then:** whether `viper` compiles on each board, whether the screens fit a
+board's memory (in the emulator the bench has about 260 KB in use at the list and about 290 KB while
+signing the kept set, and the emulator did not cap the heap), and whether `pq_hw.py`'s driver has
+console-rp's panel right. That driver has drawn the same screens in the emulator, with other pin
+numbers.
+
+## On Mono
+
+A plan to think with. None of it is built, and [Mono](../hardware/mono/README.md) itself is a
+design that is not ordered.
+
+**What Mono has that this needs, as designed today:**
+- **A screen that the signing code draws.** A post-quantum signature says nothing about what is
+  being signed. The console's rule does: it works out the hash from the fields on its screen and
+  signs only that. That rule doesn't change with the kind of signature.
+- **No radio, and a cable that can't load firmware.** The USB-C reaches a serial bridge and
+  nothing else.
+- **An RP2350** to do the hashing. Its SHA-256 block is no help: the drafts' hash is Keccak.
+- **Nothing to keep count of.** leanSPHINCS is stateless. A console that loses power halfway
+  through loses nothing. A stateful scheme breaks if a one-time key is ever used twice, which is a
+  lot to ask of a small board that can be restored from a backup.
+- **KEY 2,** an empty site for a second key on its own bus and switched supply.
+
+**What it lacks:**
+- **A chip that makes a hash-based signature.** The ATECC608C signs with P-256 and nothing else.
+  The Trust M that KEY 2 has a footprint for makes no hash-based signature either. So the seed of
+  a hash-based key would have to be in the RP2350, or pass through it. That is against "keys stay
+  in their chips" as the project means it today.
+- **Secure boot.** Not on, on any board ([SECURITY.md](SECURITY.md), [STATUS.md](STATUS.md)). A
+  seed in the microcontroller makes that matter more: whatever firmware runs can read it.
+- **A link that has carried a signature this big.** Whether 7,740 bytes fit what the USB link
+  passes today has not been looked at.
+
+**So: both, not one in place of the other.** [HEGOTA-WATCH.md](HEGOTA-WATCH.md) already names the
+goal: an owner that needs two signatures for each approval, the chip's P-256 and a post-quantum
+one. With a hash-based second signature that would mean:
+
+- Someone who breaks P-256 from the public key still needs the seed.
+- Someone who reads the seed out of a microcontroller still needs the chip, and the chip gives no
+  key up.
+- Someone who puts their own firmware on the board gets both, as they get the chip's signature
+  today. The hybrid adds nothing there. Secure boot is the lock for that, and the Safe's other
+  owners are the control.
+
+**Ideas, in the order they could be tried:**
+1. **Measure.** Run this bench on the boards. Everything below depends on the rate.
+2. **Check before signing.** At 272 to 588 hashes, a console could check the other owners'
+   hash-based signatures and say so on its screen, long before it makes one. That uses no secret.
+3. **A test owner that needs both,** on a testnet, once there is a verifier to call. Which one
+   (a contract, a frame, EIP-8504's dependency) is what the drafts are deciding.
+4. **Where the seed rests.** In the RP2350's one-time memory behind secure boot, or handed out at
+   each signature by a chip at KEY 2 that keeps it at rest. Neither has been checked against a
+   datasheet. This is the open question.
+
+A key's rated lifetime is part of the choice. The three-tree key is rated for 2³⁰ signatures.
+The SPHINCS- page gives the 5,684-byte set three ratings, 210 K, 22 M and 1.15 B. Read as its
+three tiers, a "light" key is good for 210,000: 57 years at ten approvals a day. For the small and
+fast sets its estimate starts at 20,000, which is five and a half years.
+
+## How the pieces are coming together
+
+- **Accounts:** frames (scheduled), with leanSPHINCS as the signature the drafts carry (not
+  final).
+- **Validators:** leanXMSS in place of BLS (planned).
+- **Both through one prover:** leanVM. Its README reports 500 leanSPHINCS signatures folded into a
+  285.6 KiB proof in 0.722 s on an M4 Max, and says leanVM "is not (yet) production ready". The
+  ethresear.ch post measures 512 signatures as about 314 KB, against 3.96 MB raw.
+- **One assumption under all of it:** that the hash holds.
+
+For a signer, aggregation changes nothing: the proof is made from signatures, and somebody's
+device still makes each one. The size is the chain's problem and the builders'. The time is the
+signer's. That is the part a console like Mono can measure in the open, and the reason for this
+bench: sig.golf's draft rules already name a signer's budget (1.5 s, 64 KiB), and the numbers that
+budget is checked against should come from real boards.
+
+And a multisig is a natural place for it. A Safe's owners need not be of one kind. One owner can
+be a console that signs twice, next to owners that are not consoles at all.
+
+## What was checked, and how
+
+- `python3 test-vectors/pqbench_test.py`, on small sets: Keccak against Python's own and the
+  firmware's, the four sizes, the 515, the top tree's count and the search's odds; that each
+  signature costs what the cost model says, step by step; that it verifies; that a changed
+  signature, message or length is refused; and that the public key is the same whatever the signer
+  keeps. All pass.
+- All seven sets, each signed twice and checked, under MicroPython's unix port with `viper` as
+  machine code (the one-tree sets with the small key the bench makes by default). All pass.
+- `node test-vectors/manifest.mjs`: the firmware images are as they were. The bench is a sketch,
+  in none of them. All pass.
+- The screens, by eye, in the emulator: 240 × 240, 240 × 135 (`--board feather-s3`), and
+  `pq_hw.py`'s own driver on a 240 × 135 panel.
+- The sources below were read on 2026-12-05 by a program that fetches a page and reports on it.
+  Long pages came back partly as summaries. Check a quote against its page before repeating it.
+
+**Not checked:** anything on a board. Any test vector of the specification (the bench meets none,
+by design). Whether the bench's counts for the one-tree sets match the upstream code.
+
+## Making the pictures
+
+```sh
+tools/pqgifs                    # all eight, into docs/pq-bench/ (about two minutes)
+tools/pqgifs boot-135 one-tree-240
+```
+
+A boot frame is `pqbench.boot(i)`, a replay frame `pqbench.reel(i, n)`. A replay comes out the
+same each time: `one-tree-240` built twice gave the same bytes. The boot screens differ in their
+last line, which is a rate measured at that moment. The toy set's GIF is signed for real, a frame
+every 100 ms of the emulator's clock, so its times differ a little from run to run.
+
+## Sources
+
+Read 2026-12-05.
+
+- [EIP-8141, frame transactions](https://eips.ethereum.org/EIPS/eip-8141), and
+  [eip8141.io's post-quantum roadmap](https://eip8141.io/pq-roadmap): what is scheduled, the four
+  ways to carry leanSPHINCS, the calls of 2026-10-08 and 2026-11-19.
+- [Paths to post-quantum execution in Hegotá: an experimental comparison](https://ethresear.ch/t/paths-to-post-quantum-execution-in-hegota-an-experimental-comparison/26304)
+  (ethresear.ch, 2026-11-27).
+- [EIP-8504, "Proof frames for leanSPHINCS signatures"](https://github.com/ethereum/EIPs/pull/12672)
+  (a pull request, Draft).
+- EIP-8288, "In-mempool signature and proof aggregation": as the two pages above describe it. The
+  EIP's own page was not read.
+- [The last mile: scaling post-quantum Ethereum](https://blog.lambdaclass.com/the-last-mile-scaling-post-quantum-ethereum/)
+  (LambdaClass, 2026-11-20).
+- [pq.ethereum.org](https://pq.ethereum.org/llms.txt) and
+  [ethereum.org's security roadmap](https://ethereum.org/roadmap/security/) (page updated
+  2026-10-23): leanXMSS, leanVM, the 2027 and 2029 targets.
+- [leanVM pull request 655, "new sphincs parameters"](https://github.com/leanEthereum/leanVM/pull/655)
+  and [leanVM's README](https://github.com/leanEthereum/leanVM).
+- [SPHINCS-](https://github.com/nconsigny/SPHINCs-) (nconsigny): the one-tree sets, the caching
+  tiers, the Ledger estimates. Its own warning: "research prototype, not for production".
+- [SPHINCS minus](https://ethresear.ch/t/sphincs-minus-efficient-stateless-post-quantum-signature-verification-on-the-evm/25165)
+  (ethresear.ch, 2026-06-12). It used the name "leanSPHINCS" for a later variant with another hash.
+  Today's repositories use it for the Keccak one.
+- [leanEthereum/leanSphincs](https://github.com/leanEthereum/leanSphincs), served as sig.golf's
+  draft rules.
+- [sphincs.art](https://sphincs.art/), the parameter explorer the pull request follows. Its numbers
+  did not come through the fetch.
+
+Not read: a news item of 2026-12-04 on what Vitalik Buterin said of the account upgrade (the page
+gave an error). And no source was found for an ESP32 figure that has gone round (15.2 s and
+28.5 s): don't repeat it from here.
