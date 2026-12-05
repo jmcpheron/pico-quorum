@@ -7,8 +7,8 @@
 > - **The bench is not leanSPHINCS.** It has the drafts' shape and byte sizes and its own details
 >   (`emu/sketches/pq_sig.py`). Its signatures verify nowhere else.
 > - **It has run on one board, Mono board 2, on 2026-12-04** ([First board](#first-board-mono-2)).
->   `viper` compiles there and gives 666 hashes a second. One signature, "7740 top tree kept",
->   took 9 minutes 7 seconds and checked.
+>   `viper` compiles there and gives 666 hashes a second. "7740 top tree kept" signed twice, in
+>   9:07 and 8:29, and both checked.
 > - **It is a sketch.** It is in no firmware image, uses no chip and no network, and signs nothing
 >   for a Safe. Its key comes from a seed printed in the source, so it is worth nothing.
 > - The drafts move every week. Read the dates, and the [sources](#sources) before repeating a number.
@@ -255,10 +255,15 @@ What happened, in order:
 
    It checked ("verified", `R.ok` True). The searches took about 23,000 more hashes than the 226K
    the bench planned, which is luck.
+4. **A second signature, started with D1.** The key was still in memory, so this one began with
+   FORS: 232,193 hashes in 508.9 s (8:29, 456 a second), checked in 1.42 s. Its searches took
+   23,820, 11,932 and 14,221 tries. Made and signed from cold, a signature here is about 17.5
+   minutes; with the key and its kept level already made, about 8.5. Nothing read the port during
+   this run, and the screen did not go black. The REPL was still on the UART.
 
-**Not known yet:** why the first two went black and the third did not. Three things differed: the
-REPL on the UART, a start from the REPL instead of D1, and a status read every 20 s. Nor the times
-for the other sets, or a second signature of the kept set. The emulator, at
+**Not known yet:** why the first two went black and the last two did not. A start with D1 and a
+quiet port both happened in the fourth run, so what is left of the three differences is the REPL
+on the UART. Not shown: that it is the cause. Nor the times for the other sets. The emulator, at
 240 × 135 with the toy set, went from the key to a checked signature without a fault.
 
 ## On Mono
@@ -349,7 +354,7 @@ be a console that signs twice, next to owners that are not consoles at all.
 - The sources below were read on 2026-12-05 by a program that fetches a page and reports on it.
   Long pages came back partly as summaries. Check a quote against its page before repeating it.
 
-**Not checked:** on a board, any set but "7740 top tree kept", signed once ([First board](#first-board-mono-2)). Any test vector of the specification (the bench meets none,
+**Not checked:** on a board, any set but "7740 top tree kept" ([First board](#first-board-mono-2)). Any test vector of the specification (the bench meets none,
 by design). Whether the bench's counts for the one-tree sets match the upstream code.
 
 ## Making the pictures
